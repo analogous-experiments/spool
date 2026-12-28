@@ -1,0 +1,64 @@
+// Slinky "Midtown Modernism, 1984" TrueColor terminal design system
+export const COLORS = {
+  // Text hierarchy
+  text: '#FAF5EF',
+  secondary: '#CFC4C2',
+  muted: '#8D7E80',
+  dim: '#5C4D50',
+
+  // Surfaces & borders
+  barBg: '#241B1D',
+  selectedBg: '#3D272B',
+  altRowBg: '#1D1617',
+  pillBg: '#332528',
+  border: '#4D3D40',
+  borderActive: '#B9646F',
+  rule: '#47393B',
+
+  // Brand & accents
+  coral: '#E87362',
+  cream: '#FFE1A8',
+  amber: '#F2B872',
+  sage: '#A9C89A',
+  slate: '#8AB4CC',
+  rose: '#E49AA5',
+  darkInk: '#171213',
+
+  // Financial / outcome semantics (inspired by ticker & btop)
+  up: '#8CE09A',
+  down: '#F07167'
+} as const;
+
+export const KIND_COLORS: Record<string, string> = {
+  initiative: COLORS.sage,
+  capital_markets: COLORS.cream,
+  m_and_a: COLORS.rose,
+  leadership_governance: COLORS.amber,
+  regulatory_legal: COLORS.slate,
+  product_platform: '#9CD4C8',
+  operational_event: COLORS.coral,
+  partnership_distribution: '#B7B5E4'
+};
+
+export function kindColor(situationKind: string): string {
+  return KIND_COLORS[situationKind.toLowerCase()] ?? COLORS.secondary;
+}
+
+export function issuerStatusStyle(status: string): { label: string; fg: string; bg: string } {
+  const low = status.toLowerCase();
+  if (low.includes('bankrupt')) return { label: 'BANKRUPT', fg: COLORS.darkInk, bg: COLORS.down };
+  if (low.includes('acquired')) return { label: 'ACQUIRED', fg: COLORS.darkInk, bg: COLORS.amber };
+  if (low.includes('delisted')) return { label: 'DELISTED', fg: COLORS.darkInk, bg: COLORS.coral };
+  if (low.includes('post-ch')) return { label: 'POST-CH11', fg: COLORS.darkInk, bg: COLORS.slate };
+  return { label: 'ACTIVE', fg: COLORS.darkInk, bg: COLORS.sage };
+}
+
+export const STATE_VISUALS: Record<string, { short: string; color: string; glyph: string }> = {
+  'Active (<12m)': { short: 'Active', color: COLORS.sage, glyph: '█' },
+  'Dormant (>12m)': { short: 'Dormant', color: COLORS.slate, glyph: '▓' },
+  'Factual 8-K Event': { short: '8-K Event', color: COLORS.cream, glyph: '▒' },
+  'Merged / Acquired': { short: 'Acquired', color: COLORS.amber, glyph: '▓' },
+  'Reorganized (Post-Ch. 11)': { short: 'Post-Ch11', color: COLORS.rose, glyph: '▒' },
+  'Reversed / Unwound': { short: 'Reversed', color: COLORS.coral, glyph: '█' },
+  'Wind-Down / Abandoned': { short: 'Wind-Down', color: COLORS.down, glyph: '█' }
+};

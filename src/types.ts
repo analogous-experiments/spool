@@ -1,0 +1,130 @@
+export interface WireFilterOption {
+  key: string;
+  label: string;
+}
+
+export interface WireFinancialDelta {
+  period_basis: 'annual_fy' | 'quarterly_standalone';
+  basis_label: 'FY' | 'Standalone Q';
+  post_window: 'post' | 'during';
+  pre_revenue: number | null;
+  post_revenue: number | null;
+  revenue_delta_pct: number | null;
+  pre_operating_income: number | null;
+  post_operating_income: number | null;
+  pre_fcf: number | null;
+  post_fcf: number | null;
+}
+
+export interface WirePrecedent {
+  arc_id: number;
+  company: string;
+  ticker: string | null;
+  issuer_status: string;
+  sic_industry: string | null;
+  domain: 'Outside-Industry' | 'Direct Peer' | 'Other';
+  years: string | null;
+  episode_state: string;
+  trajectory_and_milestones: string;
+  financial_delta: WireFinancialDelta | null;
+  edgar_url: string | null;
+}
+
+export interface WireCohortSummary {
+  cohort_scope: 'full_cohort' | 'retrieved_sample';
+  cohort_scope_label: 'FULL COHORT' | 'MATCHED SAMPLE';
+  matched_cases: number;
+  sampled_cases?: number;
+  domain_counts: {
+    outside_industry: number;
+    direct_peer: number;
+    unknown: number;
+  };
+  episode_state_counts: Record<string, number>;
+}
+
+export interface WireFeedItem {
+  id: string;
+  filing_date: string;
+  ticker: string | null;
+  company: string;
+  form: string;
+  eight_k_items: string[];
+  situation_kind: string;
+  type_label: string;
+  strategic_intent: string | null;
+  action: string;
+  motivation: string | null;
+  expected_outcome: string | null;
+  sec_url: string | null;
+  accession_number: string | null;
+  pulse: string;
+  cohort: WireCohortSummary;
+  precedents: WirePrecedent[];
+}
+
+export interface WireFeedPayload {
+  schema_version: string;
+  feed_scope: string;
+  window_days: number;
+  generated_at: string;
+  cache_ttl_seconds: number;
+  item_count: number;
+  stale: boolean;
+  filters: WireFilterOption[];
+  items: WireFeedItem[];
+}
+
+export interface WireMePayload {
+  user: {
+    id: string;
+    email: string | null;
+    tier: string;
+    status: string | null;
+  };
+  session: {
+    token_prefix: string;
+    scope: string;
+    policy_id: string;
+    expires_at: string;
+  };
+  policy: {
+    policy_id: string;
+    daily_limit: number;
+    user_rpm: number;
+    ip_rpm: number;
+    separate_from_mcp_cap: boolean;
+  };
+  usage: {
+    day_utc: string;
+    used: number;
+    limit: number;
+    remaining: number;
+    resets_at: string;
+    separate_from_mcp_cap: boolean;
+  };
+}
+
+export interface StoredCredentials {
+  access_token: string;
+  token_type: 'bearer';
+  scope: string;
+  policy_id: string;
+  expires_at: string;
+  api_base_url: string;
+  user_email: string | null;
+  user_tier: string;
+}
+
+export interface WireExchangeResponse {
+  access_token: string;
+  token_type: 'bearer';
+  scope: string;
+  policy_id: string;
+  expires_at: string;
+  user: {
+    id: string;
+    email: string | null;
+    tier: string;
+  };
+}

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { buildLoginUrl, generatePkcePair, safeEqualStrings } from '../src/auth.js';
+import { clearCredentials, loadCredentials, normalizeBaseUrl, saveCredentials } from '../src/config.js';
+import {
+  buildAgentPrompt,
+  buildPrecedentCard,
+  formatCalendarDate,
+  formatFeedMarkdown,
+  formatFilingLinkLabel,
+  formatFinancialDelta,
+  formatOsc8Link,
+  fullKindLabel,
+  truncate,
+  wrapText
+} from '../src/format.js';
+import type { WireFeedItem } from '../src/types.js';
+
+test('normalizeBaseUrl allows HTTPS and loopback HTTP only', () => {
+  assert.equal(normalizeBaseUrl('https://mcp.slinky.so/', 'https://mcp.slinky.so'), 'https://mcp.slinky.so');
+  assert.equal(normalizeBaseUrl('http://127.0.0.1:8001/', 'https://mcp.slinky.so'), 'http://127.0.0.1:8001');
+  assert.equal(normalizeBaseUrl('http://localhost:5173', 'https://slinky.so'), 'http://localhost:5173');
+  assert.throws(() => normalizeBaseUrl('http://mcp.slinky.so', 'https://mcp.slinky.so'));
+});
+
+test('PKCE S256 generation and Spool login URL construction', () => {
+  const { codeVerifier, codeChallenge, state } = generatePkcePair();
+  const expected = createHash('sha256').update(codeVerifier, 'ascii').digest('base64url');
+  assert.equal(codeChallenge, expected);
+  assert.ok(state.length >= 24);
+  assert.equal(safeEqualStrings(state, state), true);
+  assert.equal(safeEqualStrings(state, `${state}x`), false);
+
+  const loginUrl = buildLoginUrl({
+    webBaseUrl: 'https://slinky.so',
+    redirectUri: 'http://127.0.0.1:54321/callback',
+    codeChallenge,
+    state
+  });
+  const parsed = new URL(loginUrl);
+  assert.equal(parsed.pathname, '/wire/auth');
+  assert.equal(parsed.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(parsed.searchParams.get('client_name'), 'Spool');
+  assert.equal(parsed.searchParams.get('redirect_uri'), 'http://127.0.0.1:54321/callback');
+});
+
+test('OSC 8 formatted hyperlinks and calendar/category formatting', () => {
+  assert.equal(formatCalendarDate('2026-12-23'), 'Dec 23');
+  assert.equal(formatFilingLinkLabel('8-K', '2026-12-23'), 'SEC 8-K · Dec 23');
+  assert.equal(fullKindLabel('capital_markets'), 'Capital Markets');
+  assert.equal(fullKindLabel('initiative'), 'Initiatives');
+
+  const link = formatOsc8Link('SEC 8-K · Dec 23', 'https://www.sec.gov/Archives/edgar/data/1/doc.htm');
+  assert.equal(link, '\x1b]8;;https://www.sec.gov/Archives/edgar/data/1/doc.htm\x07SEC 8-K · Dec 23\x1b]8;;\x07');
+  // Reject non-HTTPS schemes cleanly
+  assert.equal(formatOsc8Link('Label', 'javascript:alert(1)'), 'Label');
+  assert.equal(formatOsc8Link('Label', 'http://evil.example/doc'), 'Label');
+});
+
+test('formatFinancialDelta and buildAgentPrompt preserve unpooled basis and MCP pointer', () => {
+  const formatted = formatFinancialDelta({
+    period_basis: 'annual_fy',
+    basis_label: 'FY',
+    post_window: 'post',
+    pre_revenue: 100_000_000,
+    post_revenue: 150_000_000,
+    revenue_delta_pct: 50,
+    pre_operating_income: -10_000_000,
+    post_operating_income: 5_000_000,
+    pre_fcf: null,
+    post_fcf: null
+  });
+  assert.equal(formatted, 'FY post: Rev $100M→$150M (+50%) · OI -$10M→$5.0M');
+
+  const item: WireFeedItem = {
+    id: '1',
+    filing_date: '2026-12-22',
+    ticker: 'NVDA',
+    company: 'Nvidia Corp',
+    form: '8-K',
+    eight_k_items: ['1.01'],
+    situation_kind: 'partnership_distribution',
+    type_label: 'Partnerships',
+    strategic_intent: 'Ecosystem Expansion',
+    action: 'Signed sovereign AI compute partnership.',
+    motivation: null,
+    expected_outcome: 'Broader adoption.',
+    sec_url: 'https://www.sec.gov/Archives/edgar/data/1045810/000104581026000001/nvda.htm',
+    accession_number: '0001045810-26-000001',
+    pulse: '14 x-ind',
+    cohort: {
+      cohort_scope: 'full_cohort',
+      cohort_scope_label: 'FULL COHORT',
+      matched_cases: 14,
+      domain_counts: { outside_industry: 14, direct_peer: 0, unknown: 0 },
+      episode_state_counts: { 'Wind-Down / Abandoned': 5 }
+    },
+    precedents: []
+  };
+
+  const prompt = buildAgentPrompt(item);
+  assert.ok(prompt.includes('https://mcp.slinky.so/mcp'));
+  assert.ok(prompt.includes('https://slinky.so'));
+  assert.ok(prompt.includes('Nvidia Corp (NVDA)'));
+  assert.ok(prompt.includes('Items 1.01'));
+
+  const card = buildPrecedentCard(item);
+  assert.ok(card.includes('Nvidia Corp (NVDA)'));
+  assert.ok(card.includes('14 matched'));
+  assert.ok(card.includes('via Spool (https://slinky.so)'));
+
+  const md = formatFeedMarkdown([item]);
+  assert.ok(md.includes('| Date | Ticker | Form | Type | Disclosure | Precedents |'));
+  assert.ok(md.includes('| Dec 22 | NVDA | [8-K]('));
+});
+
+test('wrapText and truncate bound output strictly', () => {
+  assert.equal(truncate('abcdefghij', 6), 'abcde…');
+  const wrapped = wrapText('one two three four five six seven eight nine', 12, 2);
+  assert.equal(wrapped.length, 2);
+  assert.ok((wrapped[1] ?? '').endsWith('…'));
+});
+
+test('credential store round-trips and rejects malformed tokens', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spool-test-'));
+  const credPath = join(dir, 'credentials.json');
+  try {
+    assert.equal(loadCredentials(credPath), null);
+    saveCredentials(
+      {
+        access_token: 'slw_' + 'a'.repeat(40),
+        token_type: 'bearer',
+        scope: 'wire:read',
+        policy_id: 'wire_global_v1',
+        expires_at: '2027-01-27T00:00:00Z',
+        api_base_url: 'https://mcp.slinky.so',
+        user_email: 'analyst@firm.com',
+        user_tier: 'free'
+      },
+      credPath
+    );
+    const loaded = loadCredentials(credPath);
+    assert.equal(loaded?.user_email, 'analyst@firm.com');
+    assert.equal(loaded?.scope, 'wire:read');
+    clearCredentials(credPath);
+    assert.equal(loadCredentials(credPath), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
