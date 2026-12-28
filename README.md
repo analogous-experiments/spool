@@ -12,7 +12,7 @@ Spool is an open-source TUI for SEC filings paired with historical precedents. I
 
 - **Filters recent public-tech SEC filings:** Surfaces substantive 8-K and periodic disclosures while stripping routine noise (Form 4s, comp-committee boilerplate, OTC PR wrappers).
 - **Matches every filing to historical precedents:** Groups each filing by the corporate move behind it (such as M&A, capital markets, restructuring, or regulatory actions) and shows how many comparable situations exist outside the company's industry versus among direct peers.
-- **Opens full filing & precedent dossiers:** Press `Enter` on any filing to read the full disclosure alongside top cross-industry precedents—including active, acquired, and delisted companies—with multi-year trajectories, 8-K milestones, and pre→post revenue and profit changes.
+- **Drills into every precedent case:** Press `Enter` on any filing to read its full disclosure and cohort, then select any of the top 4 precedents (`j`/`k` or `1`–`4`) and press `Enter` again to inspect **why it matched**, its chronological SEC filing timeline (with direct EDGAR links), and its unpooled `Pre → During → Post` financial table.
 - **Pipes straight into scripts, Slack, or AI research:** Open filings on SEC EDGAR (`o` or clickable terminal links), copy a shareable Markdown precedent card (`s`), pipe JSON/Markdown via CLI flags, or copy a pre-filled Slinky MCP prompt (`c`) for Claude, ChatGPT, or Cursor to inspect the full cohort beyond Spool's top 4 precedents.
 
 ## Install & Run
@@ -50,14 +50,16 @@ spool --markdown   # export a clean Markdown table
 
 | Key | Action |
 | --- | --- |
-| `j` / `k` (or `↓` / `↑`) | Move through filings (works in both list and dossier) |
-| `Enter` | Open full filing & historical precedent dossier |
-| `Esc` / `Backspace` / `h` | Return to filing list / clear active search |
+| `j` / `k` (or `↓` / `↑`) | Move through filings, select precedents in a dossier, or cycle cases |
+| `Enter` | Open filing dossier → drill into the selected historical precedent |
+| `Esc` / `Backspace` / `h` | Step back a screen / clear active search |
+| `[` / `]` | Step to previous / next filing while inside a filing dossier |
+| `1`–`4` | Select a precedent (in filing dossier) or open a milestone SEC filing (in case dossier) |
 | `/` | Search loaded filings by ticker, company, or keyword |
 | `f` | Filter by filing type (`0` clears filter) |
-| `o` | Open filing on SEC EDGAR |
+| `o` | Open active filing or precedent on SEC EDGAR |
 | `s` | Copy a shareable Markdown precedent card |
-| `c` | Copy a pre-filled Slinky MCP prompt for Claude / ChatGPT / Cursor |
+| `c` | Copy a pre-filled Slinky MCP prompt (or `get_case_details` prompt inside a precedent) |
 | `l` | Account / Sign in (optional) |
 | `r` | Refresh |
 | `q` | Quit |

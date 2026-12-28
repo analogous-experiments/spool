@@ -7,7 +7,7 @@ import { clearCredentials, getApiBaseUrl, getWebBaseUrl, loadCredentials } from 
 import { formatFeedMarkdown } from './format.js';
 import { App } from './ui/App.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 function printHelp(): void {
   console.log(`Spool v${VERSION} (by Slinky) — TUI for SEC filings & historical precedents

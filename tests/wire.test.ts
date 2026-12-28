@@ -9,16 +9,20 @@ import { clearCredentials, loadCredentials, normalizeBaseUrl, saveCredentials } 
 import {
   buildAgentPrompt,
   buildPrecedentCard,
+  buildPrecedentCaseCard,
+  buildPrecedentCasePrompt,
+  cleanOptionalProse,
   formatCalendarDate,
   formatFeedMarkdown,
   formatFilingLinkLabel,
   formatFinancialDelta,
+  formatFullDate,
   formatOsc8Link,
   fullKindLabel,
   truncate,
   wrapText
 } from '../src/format.js';
-import type { WireFeedItem } from '../src/types.js';
+import type { WireFeedItem, WirePrecedent } from '../src/types.js';
 
 test('normalizeBaseUrl allows HTTPS and loopback HTTP only', () => {
   assert.equal(normalizeBaseUrl('https://mcp.slinky.so/', 'https://mcp.slinky.so'), 'https://mcp.slinky.so');
@@ -116,6 +120,46 @@ test('formatFinancialDelta and buildAgentPrompt preserve unpooled basis and MCP 
   const md = formatFeedMarkdown([item]);
   assert.ok(md.includes('| Date | Ticker | Form | Type | Disclosure | Precedents |'));
   assert.ok(md.includes('| Dec 22 | NVDA | [8-K]('));
+
+  assert.equal(cleanOptionalProse('null'), null);
+  assert.equal(cleanOptionalProse('N/A'), null);
+  assert.equal(cleanOptionalProse('Real motivation'), 'Real motivation');
+  assert.equal(formatFullDate('2025-12-18'), 'Dec 18, 2025');
+
+  const prec: WirePrecedent = {
+    arc_id: 4242,
+    company: 'Rayonier Inc',
+    ticker: 'RYN',
+    issuer_status: 'Active',
+    sic_industry: 'Real Estate Investment Trusts',
+    domain: 'Outside-Industry',
+    years: '2025–2026',
+    summary: 'Timberland portfolio refinancing & M&A disposition',
+    match_basis: ['Initiatives', 'Financial Flexibility'],
+    situation_count: 3,
+    episode_state: 'Active (<12m)',
+    trajectory_and_milestones: 'Defensive → Expansion (inflected)',
+    financial_delta: null,
+    timeline: [
+      {
+        date: '2025-05-01',
+        form: '8-K',
+        eight_k_items: ['2.01'],
+        action: 'Completed strategic timberland divestiture.',
+        motivation: null,
+        expected_outcome: null,
+        sec_url: 'https://www.sec.gov/Archives/edgar/data/1/doc.htm'
+      }
+    ],
+    edgar_url: 'https://www.sec.gov/Archives/edgar/data/1/doc.htm'
+  };
+  const casePrompt = buildPrecedentCasePrompt(item, prec);
+  assert.ok(casePrompt.includes('get_case_details(case_ids=[4242])'));
+  assert.ok(casePrompt.includes('Rayonier Inc (RYN)'));
+
+  const caseCard = buildPrecedentCaseCard(item, prec);
+  assert.ok(caseCard.includes('Precedent for Nvidia Corp (NVDA)'));
+  assert.ok(caseCard.includes('Dec 01, 2025') || caseCard.includes('May 01, 2025'));
 });
 
 test('wrapText and truncate bound output strictly', () => {

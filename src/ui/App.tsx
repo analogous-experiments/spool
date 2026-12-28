@@ -6,6 +6,8 @@ import { clearCredentials, getApiBaseUrl, getWebBaseUrl, loadCredentials } from 
 import {
   buildAgentPrompt,
   buildPrecedentCard,
+  buildPrecedentCaseCard,
+  buildPrecedentCasePrompt,
   copyToClipboard,
   fullKindLabel,
   openHttpsUrl,
@@ -16,10 +18,11 @@ import { COLORS, kindColor } from './colors.js';
 import { DetailScreen } from './DetailScreen.js';
 import { ListScreen } from './ListScreen.js';
 import { AccountModal, FilterModal } from './Modals.js';
+import { PrecedentScreen } from './PrecedentScreen.js';
 import { KeyCap } from './primitives.js';
 import { StartScreen } from './StartScreen.js';
 
-type ActiveScreen = 'start' | 'list' | 'detail';
+type ActiveScreen = 'start' | 'list' | 'detail' | 'precedent';
 type ActiveOverlay = 'none' | 'filter' | 'account';
 
 interface AppProps {
@@ -31,7 +34,7 @@ export function App({ initialCredentials }: AppProps) {
   const { stdout } = useStdout();
   const columns = Math.max(76, stdout.columns || 124);
   const rows = Math.max(24, stdout.rows || 36);
-  const compactFooter = columns < 100;
+  const compactFooter = columns < 104;
 
   const [creds, setCreds] = useState<StoredCredentials | null>(initialCredentials);
   const [feed, setFeed] = useState<WireFeedPayload | null>(null);
@@ -46,6 +49,7 @@ export function App({ initialCredentials }: AppProps) {
   const [screen, setScreen] = useState<ActiveScreen>('start');
   const [overlay, setOverlay] = useState<ActiveOverlay>('none');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [selectedPrecedentIndex, setSelectedPrecedentIndex] = useState<number>(0);
   const [activeFilterIdx, setActiveFilterIdx] = useState<number | null>(null);
   const [filterCursor, setFilterCursor] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -70,7 +74,6 @@ export function App({ initialCredentials }: AppProps) {
         }
       } catch (err: unknown) {
         if (err instanceof WireApiError && err.status === 401 && activeCreds) {
-          // Clear expired session and seamlessly fall back to the public feed.
           clearCredentials();
           setCreds(null);
           setMe(null);
@@ -190,18 +193,29 @@ export function App({ initialCredentials }: AppProps) {
   }, [filteredItems.length, selectedIndex]);
 
   const selectedItem = filteredItems[selectedIndex] ?? null;
+  const itemPrecedents = selectedItem?.precedents.slice(0, 4) ?? [];
+
+  useEffect(() => {
+    if (selectedPrecedentIndex >= itemPrecedents.length) {
+      setSelectedPrecedentIndex(Math.max(0, itemPrecedents.length - 1));
+    }
+  }, [itemPrecedents.length, selectedPrecedentIndex]);
+
+  const selectedPrecedent = itemPrecedents[selectedPrecedentIndex] ?? null;
 
   const applyFilterChoice = useCallback(
     (choice: number) => {
       if (choice === 0) {
         setActiveFilterIdx(null);
         setSelectedIndex(0);
+        setSelectedPrecedentIndex(0);
         setToastMsg(null);
       } else {
         const idx = choice - 1;
         if (filterOptions[idx]) {
           setActiveFilterIdx(idx);
           setSelectedIndex(0);
+          setSelectedPrecedentIndex(0);
           setToastMsg(null);
         }
       }
@@ -275,7 +289,7 @@ export function App({ initialCredentials }: AppProps) {
       return;
     }
 
-    // 4. Global actions on List & Detail screens
+    // 4. Global keys across List / Detail / Precedent
     if (input === 'q') {
       exit();
       return;
@@ -291,6 +305,131 @@ export function App({ initialCredentials }: AppProps) {
       setToastMsg('Refreshing…');
       void loadFeed(latest, etag);
       if (latest) void loadAccount(latest);
+      return;
+    }
+
+    // 5. Level 3 — Precedent Case Dossier screen
+    if (screen === 'precedent') {
+      if (key.escape || key.backspace || key.delete || input === 'h') {
+        setScreen('detail');
+        return;
+      }
+      if (input === 'j' || key.downArrow) {
+        setSelectedPrecedentIndex((p) => Math.min(p + 1, Math.max(0, itemPrecedents.length - 1)));
+        return;
+      }
+      if (input === 'k' || key.upArrow) {
+        setSelectedPrecedentIndex((p) => Math.max(p - 1, 0));
+        return;
+      }
+      if (input === 'o' && selectedPrecedent) {
+        const ok = openHttpsUrl(selectedPrecedent.edgar_url);
+        setToastMsg(
+          ok
+            ? `Opened ${selectedPrecedent.ticker ?? selectedPrecedent.company}`
+            : 'No EDGAR link'
+        );
+        return;
+      }
+      if (/^[1-4]$/.test(input) && selectedPrecedent) {
+        const m = (selectedPrecedent.timeline ?? [])[Number(input) - 1];
+        if (m?.sec_url) {
+          const ok = openHttpsUrl(m.sec_url);
+          setToastMsg(ok ? `Opened ${m.form} (${m.date})` : 'Unable to open link');
+        }
+        return;
+      }
+      if (input === 's' && selectedItem && selectedPrecedent) {
+        void copyToClipboard(buildPrecedentCaseCard(selectedItem, selectedPrecedent)).then((ok) =>
+          setToastMsg(
+            ok
+              ? `Copied case card for ${selectedPrecedent.ticker ?? selectedPrecedent.company}`
+              : 'Clipboard unavailable'
+          )
+        );
+        return;
+      }
+      if (input === 'c' && selectedItem && selectedPrecedent) {
+        void copyToClipboard(buildPrecedentCasePrompt(selectedItem, selectedPrecedent)).then((ok) =>
+          setToastMsg(
+            ok
+              ? `Copied MCP prompt for ${selectedPrecedent.ticker ?? selectedPrecedent.company}`
+              : 'Clipboard unavailable'
+          )
+        );
+      }
+      return;
+    }
+
+    // 6. Level 2 — Filing Dossier screen (j/k selects precedents, [/] steps filings, Enter drills down)
+    if (screen === 'detail') {
+      if (key.escape || key.backspace || key.delete || input === 'h') {
+        setScreen('list');
+        return;
+      }
+      if (input === 'j' || key.downArrow) {
+        setSelectedPrecedentIndex((p) => Math.min(p + 1, Math.max(0, itemPrecedents.length - 1)));
+        return;
+      }
+      if (input === 'k' || key.upArrow) {
+        setSelectedPrecedentIndex((p) => Math.max(p - 1, 0));
+        return;
+      }
+      if (input === ']') {
+        setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, filteredItems.length - 1)));
+        setSelectedPrecedentIndex(0);
+        return;
+      }
+      if (input === '[') {
+        setSelectedIndex((prev) => Math.max(prev - 1, 0));
+        setSelectedPrecedentIndex(0);
+        return;
+      }
+      if (/^[1-4]$/.test(input)) {
+        const target = Number(input) - 1;
+        if (itemPrecedents[target]) {
+          setSelectedPrecedentIndex(target);
+        }
+        return;
+      }
+      if (key.return && selectedPrecedent) {
+        setScreen('precedent');
+        return;
+      }
+      if (input === 'o' && selectedItem) {
+        const ok = openHttpsUrl(selectedItem.sec_url);
+        setToastMsg(ok ? `Opened ${selectedItem.ticker ?? selectedItem.company}` : 'No EDGAR link');
+        return;
+      }
+      if (input === 's' && selectedItem) {
+        void copyToClipboard(buildPrecedentCard(selectedItem)).then((ok) =>
+          setToastMsg(
+            ok
+              ? `Copied card for ${selectedItem.ticker ?? selectedItem.company}`
+              : 'Clipboard unavailable'
+          )
+        );
+        return;
+      }
+      if (input === 'c' && selectedItem) {
+        void copyToClipboard(buildAgentPrompt(selectedItem)).then((ok) =>
+          setToastMsg(
+            ok
+              ? `Copied MCP prompt for ${selectedItem.ticker ?? selectedItem.company}`
+              : 'Clipboard unavailable'
+          )
+        );
+      }
+      return;
+    }
+
+    // 7. Level 1 — List screen
+    if (input === 'j' || key.downArrow) {
+      setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, filteredItems.length - 1)));
+      return;
+    }
+    if (input === 'k' || key.upArrow) {
+      setSelectedIndex((prev) => Math.max(prev - 1, 0));
       return;
     }
     if (input === 'o' && selectedItem) {
@@ -318,24 +457,6 @@ export function App({ initialCredentials }: AppProps) {
       );
       return;
     }
-    if (input === 'j' || key.downArrow) {
-      setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, filteredItems.length - 1)));
-      return;
-    }
-    if (input === 'k' || key.upArrow) {
-      setSelectedIndex((prev) => Math.max(prev - 1, 0));
-      return;
-    }
-
-    // 5. Screen-specific navigation
-    if (screen === 'detail') {
-      if (key.escape || key.backspace || key.delete || input === 'h') {
-        setScreen('list');
-      }
-      return;
-    }
-
-    // List screen
     if (input === '/') {
       setSearchActive(true);
       return;
@@ -346,6 +467,7 @@ export function App({ initialCredentials }: AppProps) {
       return;
     }
     if (key.return && selectedItem) {
+      setSelectedPrecedentIndex(0);
       setScreen('detail');
       return;
     }
@@ -361,7 +483,6 @@ export function App({ initialCredentials }: AppProps) {
     }
   });
 
-  // Start Screen renders full viewport with zero empty chrome
   if (screen === 'start' && overlay === 'none') {
     return (
       <StartScreen
@@ -430,11 +551,21 @@ export function App({ initialCredentials }: AppProps) {
           width={columns}
           height={bodyHeight}
         />
+      ) : screen === 'precedent' && selectedItem && selectedPrecedent ? (
+        <PrecedentScreen
+          item={selectedItem}
+          precedent={selectedPrecedent}
+          precedentIndex={selectedPrecedentIndex}
+          precedentTotal={itemPrecedents.length}
+          width={columns}
+          height={bodyHeight}
+        />
       ) : screen === 'detail' && selectedItem ? (
         <DetailScreen
           item={selectedItem}
           index={selectedIndex}
           total={filteredItems.length}
+          selectedPrecedentIndex={selectedPrecedentIndex}
           width={columns}
           height={bodyHeight}
         />
@@ -450,7 +581,7 @@ export function App({ initialCredentials }: AppProps) {
         />
       )}
 
-      {/* Context-Aware Keycap Footer (adapts cleanly down to 80 cols) */}
+      {/* Context-Aware Keycap Footer */}
       <Box justifyContent="space-between" paddingX={1} width={columns}>
         <Box gap={1}>
           {overlay === 'filter' ? (
@@ -471,14 +602,25 @@ export function App({ initialCredentials }: AppProps) {
               <KeyCap k="Enter" label="apply" />
               <KeyCap k="Esc" label="clear" />
             </>
+          ) : screen === 'precedent' ? (
+            <>
+              <KeyCap k="Esc" label="back" />
+              <KeyCap k="j/k" label="case" />
+              <KeyCap k="o" label="EDGAR" />
+              {!compactFooter ? <KeyCap k="1–4" label="filing" /> : null}
+              <KeyCap k="s" label="share" />
+              <KeyCap k="c" label="MCP" />
+              <KeyCap k="q" label="quit" />
+            </>
           ) : screen === 'detail' ? (
             <>
               <KeyCap k="Esc" label="back" />
-              <KeyCap k="j/k" label="prev/next" />
+              <KeyCap k="j/k" label="precedent" />
+              <KeyCap k="Enter" label="drill in" />
+              {!compactFooter ? <KeyCap k="[/]" label="filing" /> : null}
               <KeyCap k="o" label="EDGAR" />
               <KeyCap k="s" label="share" />
               <KeyCap k="c" label="MCP" />
-              {!compactFooter ? <KeyCap k="l" label="account" /> : null}
               <KeyCap k="q" label="quit" />
             </>
           ) : (

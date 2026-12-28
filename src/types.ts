@@ -16,6 +16,35 @@ export interface WireFinancialDelta {
   post_fcf: number | null;
 }
 
+export interface WireFinancialWindow {
+  period_label: string;
+  revenue: number | null;
+  operating_income: number | null;
+  operating_margin_pct: number | null;
+  fcf: number | null;
+  cash: number | null;
+  debt: number | null;
+}
+
+export interface WireFinancialTable {
+  period_basis: 'annual_fy' | 'quarterly_standalone';
+  basis_label: 'FY' | 'Standalone Q';
+  revenue_delta_pct: number | null;
+  pre: WireFinancialWindow | null;
+  during: WireFinancialWindow | null;
+  post: WireFinancialWindow | null;
+}
+
+export interface WirePrecedentMilestone {
+  date: string;
+  form: string;
+  eight_k_items: string[];
+  action: string;
+  motivation: string | null;
+  expected_outcome: string | null;
+  sec_url: string | null;
+}
+
 export interface WirePrecedent {
   arc_id: number;
   company: string;
@@ -24,9 +53,14 @@ export interface WirePrecedent {
   sic_industry: string | null;
   domain: 'Outside-Industry' | 'Direct Peer' | 'Other';
   years: string | null;
+  summary?: string | null;
+  match_basis?: string[];
+  situation_count?: number;
   episode_state: string;
   trajectory_and_milestones: string;
   financial_delta: WireFinancialDelta | null;
+  financial_table?: WireFinancialTable | null;
+  timeline?: WirePrecedentMilestone[];
   edgar_url: string | null;
 }
 

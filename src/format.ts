@@ -1,6 +1,11 @@
 import { spawn } from 'node:child_process';
 import { MCP_ENDPOINT_URL } from './config.js';
-import type { WireCohortSummary, WireFeedItem, WireFinancialDelta } from './types.js';
+import type {
+  WireCohortSummary,
+  WireFeedItem,
+  WireFinancialDelta,
+  WirePrecedent
+} from './types.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -70,6 +75,25 @@ export function formatCalendarDate(iso: string): string {
     return iso.slice(5, 10);
   }
   return `${mon} ${String(day).padStart(2, '0')}`;
+}
+
+export function formatFullDate(iso: string): string {
+  if (!iso || iso.length < 10) return iso || '—';
+  const monthIdx = Number(iso.slice(5, 7)) - 1;
+  const day = Number(iso.slice(8, 10));
+  const year = iso.slice(0, 4);
+  const mon = MONTHS[monthIdx];
+  if (!mon || !Number.isInteger(day) || day < 1 || day > 31) {
+    return iso.slice(0, 10);
+  }
+  return `${mon} ${String(day).padStart(2, '0')}, ${year}`;
+}
+
+export function cleanOptionalProse(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /^(?:null|none|n\/?a|undefined|-+)$/i.test(trimmed)) return null;
+  return trimmed;
 }
 
 export function isSafeHttpsUrl(url: string | null | undefined): url is string {
@@ -164,6 +188,45 @@ export function buildAgentPrompt(item: WireFeedItem): string {
   ]
     .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
     .join('\n');
+}
+
+export function buildPrecedentCasePrompt(item: WireFeedItem, prec: WirePrecedent): string {
+  const subject = item.ticker ? `${item.company} (${item.ticker})` : item.company;
+  const precLabel = prec.ticker ? `${prec.company} (${prec.ticker})` : prec.company;
+  const basis = prec.match_basis?.length ? `Shared coordinates: ${prec.match_basis.join(' · ')}\n` : '';
+  const summary = prec.summary ? `Precedent summary: ${prec.summary}\n` : '';
+  const edgarLine = prec.edgar_url ? `Precedent EDGAR: ${prec.edgar_url}\n` : '';
+  return [
+    `Using the Slinky MCP server (${MCP_ENDPOINT_URL} — docs: https://slinky.so), inspect historical precedent case_id ${prec.arc_id} (${precLabel}) and compare it to ${subject}'s recent ${item.form} filing:`,
+    '',
+    `Subject Filing: ${subject} — ${item.form} (${item.filing_date}): ${item.action}`,
+    `Precedent Case: ${precLabel} [${prec.issuer_status}] · ${prec.domain}${prec.sic_industry ? ` (${prec.sic_industry})` : ''} · ${prec.years ?? ''}`,
+    `${basis}${summary}${edgarLine}`.trimEnd(),
+    '',
+    `1. Call get_case_details(case_ids=[${prec.arc_id}]) to pull the complete chronological SEC filing trail and full unpooled FY/Q financial windows.`,
+    `2. Explain what drove ${precLabel}'s trajectory (${prec.trajectory_and_milestones}) and which conditions transfer vs. differ for ${subject}.`,
+    '3. Surface any statutory 8-K milestone risks or failure modes visible in this precedent.'
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
+}
+
+export function buildPrecedentCaseCard(item: WireFeedItem, prec: WirePrecedent): string {
+  const subject = item.ticker ? `${item.company} (${item.ticker})` : item.company;
+  const precLabel = prec.ticker ? `${prec.company} (${prec.ticker})` : prec.company;
+  const lines: string[] = [
+    `**Precedent for ${subject}:** ${precLabel} [${prec.issuer_status}] (${prec.years ?? '—'})`,
+    `${prec.domain}${prec.sic_industry ? ` · ${prec.sic_industry}` : ''} · ${prec.trajectory_and_milestones}`
+  ];
+  if (prec.summary) lines.push(`Case: ${prec.summary}`);
+  const delta = formatFinancialDelta(prec.financial_delta);
+  if (delta) lines.push(`Financials: ${delta}`);
+  for (const m of (prec.timeline ?? []).slice(0, 3)) {
+    lines.push(`- ${formatFullDate(m.date)} (${m.form}): ${truncate(m.action, 140)}`);
+  }
+  if (prec.edgar_url) lines.push(`EDGAR: ${prec.edgar_url}`);
+  lines.push('via Spool (https://slinky.so)');
+  return lines.join('\n');
 }
 
 export function buildPrecedentCard(item: WireFeedItem): string {
