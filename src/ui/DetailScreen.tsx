@@ -28,6 +28,13 @@ interface DetailScreenProps {
   height: number;
 }
 
+function cleanOptionalProse(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /^(?:null|none|n\/?a|undefined|-+)$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function DetailScreen({ item, index, total, width, height }: DetailScreenProps) {
   const innerLines = Math.max(12, height - 2);
   const contentWidth = Math.max(52, width - 4);
@@ -40,10 +47,12 @@ export function DetailScreen({ item, index, total, width, height }: DetailScreen
   const fullType = fullKindLabel(item.situation_kind, item.type_label);
   const filingLinkLabel = formatFilingLinkLabel(item.form, item.filing_date);
   const filingLink = item.sec_url ? formatOsc8Link(filingLinkLabel, item.sec_url) : null;
+  const motivationText = cleanOptionalProse(item.motivation);
+  const expectedOutcomeText = cleanOptionalProse(item.expected_outcome);
 
   const actionMax = innerLines >= 30 ? 3 : 2;
-  const motMax = item.motivation ? (innerLines >= 32 ? 2 : 1) : 0;
-  const expMax = item.expected_outcome ? (innerLines >= 34 ? 2 : 1) : 0;
+  const motMax = motivationText ? (innerLines >= 32 ? 2 : 1) : 0;
+  const expMax = expectedOutcomeText ? (innerLines >= 34 ? 2 : 1) : 0;
 
   const usedHeaderLines =
     1 + // TYPE + OBJECTIVE + formatted filing link
@@ -119,10 +128,10 @@ export function DetailScreen({ item, index, total, width, height }: DetailScreen
         bodyColor={COLORS.text}
       />
 
-      {item.motivation ? (
+      {motivationText ? (
         <LabeledText
           label="MOTIVATION"
-          text={item.motivation}
+          text={motivationText}
           width={contentWidth}
           maxLines={motMax}
           labelColor={COLORS.slate}
@@ -130,10 +139,10 @@ export function DetailScreen({ item, index, total, width, height }: DetailScreen
         />
       ) : null}
 
-      {item.expected_outcome ? (
+      {expectedOutcomeText ? (
         <LabeledText
           label="EXPECTED OUTCOME"
-          text={item.expected_outcome}
+          text={expectedOutcomeText}
           width={contentWidth}
           maxLines={expMax}
           labelColor={COLORS.sage}

@@ -268,10 +268,11 @@ export function DeltaReadout({ delta, width }: { delta: WireFinancialDelta; widt
 
   if (!hasRev && !hasOi && !hasFcf) return null;
 
+  const oiLead = hasRev ? '  ' : ' ';
   const oiText = hasOi
-    ? `  OI ${formatCompactMoney(delta.pre_operating_income)}→${formatCompactMoney(delta.post_operating_income)}`
+    ? `${oiLead}OI ${formatCompactMoney(delta.pre_operating_income)}→${formatCompactMoney(delta.post_operating_income)}`
     : hasFcf
-      ? `  FCF ${formatCompactMoney(delta.pre_fcf)}→${formatCompactMoney(delta.post_fcf)}`
+      ? `${oiLead}FCF ${formatCompactMoney(delta.pre_fcf)}→${formatCompactMoney(delta.post_fcf)}`
       : '';
 
   const revText = hasRev
@@ -287,7 +288,7 @@ export function DeltaReadout({ delta, width }: { delta: WireFinancialDelta; widt
     <Text wrap="truncate">
       <Text color={COLORS.muted}>   </Text>
       <Text backgroundColor={COLORS.pillBg} color={COLORS.cream} bold> {basisTag} </Text>
-      <Text color={COLORS.secondary}> {revText}</Text>
+      {revText ? <Text color={COLORS.secondary}> {revText}</Text> : null}
       {pctText ? <Text bold color={pctColor}>{pctText}</Text> : null}
       {showOi && oiText ? <Text color={COLORS.muted}>{oiText}</Text> : null}
     </Text>
