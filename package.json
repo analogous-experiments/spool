@@ -28,7 +28,7 @@
     "slinky"
   ],
   "bin": {
-    "spool": "./dist/cli.js"
+    "spool": "dist/cli.js"
   },
   "files": [
     "dist",
