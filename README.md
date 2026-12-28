@@ -50,10 +50,10 @@ spool --markdown   # export a clean Markdown table
 
 | Key | Action |
 | --- | --- |
-| `j` / `k` (or `↓` / `↑`) | Move through filings, select precedents in a dossier, or cycle cases |
+| `j` / `k` (or `↓` / `↑`) | Move through filings, select precedents in a dossier, or scroll full case text |
 | `Enter` | Open filing dossier → drill into the selected historical precedent |
 | `Esc` / `Backspace` / `h` | Step back a screen / clear active search |
-| `[` / `]` | Step to previous / next filing while inside a filing dossier |
+| `[` / `]` | Step to previous / next filing (or previous / next precedent case) |
 | `1`–`4` | Select a precedent (in filing dossier) or open a milestone SEC filing (in case dossier) |
 | `/` | Search loaded filings by ticker, company, or keyword |
 | `f` | Filter by filing type (`0` clears filter) |

@@ -1,34 +1,76 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import {
+  classifyMatchPredicates,
   cleanOptionalProse,
   formatCompactMoney,
   formatFullDate,
   formatOsc8Link,
   formatPrecedentLinkLabel,
-  truncate,
-  wrapText
+  wrapFullText,
+  type ClassifiedPredicate
 } from '../format.js';
 import type { WireFeedItem, WireFinancialTable, WirePrecedent } from '../types.js';
-import { COLORS, issuerStatusStyle } from './colors.js';
-import { LabeledText, SectionRule, TitledPanel } from './primitives.js';
+import { COLORS, issuerStatusStyle, PREDICATE_STYLES } from './colors.js';
+import { buildScrollRail, SectionRule, TitledPanel } from './primitives.js';
 
 interface PrecedentScreenProps {
   item: WireFeedItem;
   precedent: WirePrecedent;
   precedentIndex: number;
   precedentTotal: number;
+  scrollOffset: number;
   width: number;
   height: number;
 }
 
-function FinancialTableBlock({
-  table,
-  width
-}: {
-  table: WireFinancialTable;
-  width: number;
-}) {
+function buildPredicatePillRows(
+  preds: ClassifiedPredicate[],
+  prefix: string,
+  width: number
+): React.ReactNode[] {
+  if (preds.length === 0) return [];
+  const rows: ClassifiedPredicate[][] = [];
+  let cur: ClassifiedPredicate[] = [];
+  let curLen = prefix.length;
+
+  for (const p of preds) {
+    const st = PREDICATE_STYLES[p.role];
+    const chipLen = st.roleLabel.length + 1 + p.label.length + 2 + 3;
+    if (cur.length > 0 && curLen + chipLen > width) {
+      rows.push(cur);
+      cur = [p];
+      curLen = prefix.length + chipLen;
+    } else {
+      cur.push(p);
+      curLen += chipLen;
+    }
+  }
+  if (cur.length > 0) rows.push(cur);
+
+  return rows.map((rowPreds, rIdx) => (
+    <Box key={`mp-${rIdx}`} flexShrink={0}>
+      <Text bold color={COLORS.muted}>
+        {rIdx === 0 ? prefix : ' '.repeat(prefix.length)}
+      </Text>
+      {rowPreds.map((p, pIdx) => {
+        const st = PREDICATE_STYLES[p.role];
+        return (
+          <React.Fragment key={`${p.role}-${p.label}-${pIdx}`}>
+            {pIdx > 0 ? <Text>   </Text> : null}
+            <Text color={st.fg} bold>{st.roleLabel} </Text>
+            <Text backgroundColor={st.bg} color={st.fg} bold>{` ${p.label} `}</Text>
+          </React.Fragment>
+        );
+      })}
+    </Box>
+  ));
+}
+
+function buildFinancialTableRows(
+  table: WireFinancialTable,
+  width: number
+): React.ReactNode[] {
   const cols: Array<{
     title: string;
     win: NonNullable<WireFinancialTable['pre']>;
@@ -36,16 +78,16 @@ function FinancialTableBlock({
   if (table.pre) cols.push({ title: `PRE (${table.pre.period_label})`, win: table.pre });
   if (table.during) cols.push({ title: `DURING (${table.during.period_label})`, win: table.during });
   if (table.post) cols.push({ title: `POST (${table.post.period_label})`, win: table.post });
-  if (cols.length === 0) return null;
+  if (cols.length === 0) return [];
 
-  const isCompact = width < 86;
+  const isCompact = width < 84;
   const labelW = isCompact ? 12 : 16;
   const colW = isCompact ? 15 : 18;
   const deltaW = 11;
 
   const metrics: Array<{
     label: string;
-    key: 'revenue' | 'operating_income' | 'fcf' | 'cash' | 'debt';
+    key: 'revenue' | 'operating_income' | 'fcf';
     showDelta?: boolean;
   }> = [
     { label: 'Revenue', key: 'revenue', showDelta: true },
@@ -54,47 +96,49 @@ function FinancialTableBlock({
   ];
 
   const activeRows = metrics.filter((m) => cols.some((c) => c.win[m.key] !== null));
-  if (activeRows.length === 0) return null;
+  if (activeRows.length === 0) return [];
 
   const pct = table.revenue_delta_pct;
   const pctColor = pct === null ? COLORS.muted : pct >= 0 ? COLORS.up : COLORS.down;
-  const pctStr =
-    pct !== null ? `${pct >= 0 ? '▲ +' : '▼ '}${pct.toFixed(0)}%` : '—';
+  const pctStr = pct !== null ? `${pct >= 0 ? '▲ +' : '▼ '}${pct.toFixed(0)}%` : '—';
 
-  return (
-    <Box flexDirection="column" flexShrink={0}>
-      <Box>
-        <Text bold color={COLORS.muted}>{'METRIC'.padEnd(labelW)}</Text>
-        {cols.map((c) => (
-          <Text key={c.title} bold color={COLORS.muted}>
-            {truncate(c.title, colW - 1).padEnd(colW)}
-          </Text>
-        ))}
+  const rows: React.ReactNode[] = [
+    <Box key="fin-hdr" flexShrink={0}>
+      <Text bold color={COLORS.muted}>{'METRIC'.padEnd(labelW)}</Text>
+      {cols.map((c) => (
+        <Text key={c.title} bold color={COLORS.muted}>
+          {c.title.slice(0, colW - 1).padEnd(colW)}
+        </Text>
+      ))}
+      {table.revenue_delta_pct !== null ? (
+        <Text bold color={COLORS.muted}>{'CHANGE'.padStart(deltaW)}</Text>
+      ) : null}
+    </Box>
+  ];
+
+  activeRows.forEach((m) => {
+    rows.push(
+      <Box key={`fin-${m.key}`} flexShrink={0}>
+        <Text color={COLORS.secondary}>{m.label.padEnd(labelW)}</Text>
+        {cols.map((c) => {
+          const val = c.win[m.key];
+          const txt = val !== null ? formatCompactMoney(val) : '—';
+          return (
+            <Text key={c.title} color={val !== null ? COLORS.text : COLORS.dim}>
+              {txt.padEnd(colW)}
+            </Text>
+          );
+        })}
         {table.revenue_delta_pct !== null ? (
-          <Text bold color={COLORS.muted}>{'CHANGE'.padStart(deltaW)}</Text>
+          <Text bold={Boolean(m.showDelta)} color={m.showDelta ? pctColor : COLORS.dim}>
+            {(m.showDelta ? pctStr : '').padStart(deltaW)}
+          </Text>
         ) : null}
       </Box>
-      {activeRows.map((m) => (
-        <Box key={m.key}>
-          <Text color={COLORS.secondary}>{m.label.padEnd(labelW)}</Text>
-          {cols.map((c) => {
-            const val = c.win[m.key];
-            const txt = val !== null ? formatCompactMoney(val) : '—';
-            return (
-              <Text key={c.title} color={val !== null ? COLORS.text : COLORS.dim}>
-                {txt.padEnd(colW)}
-              </Text>
-            );
-          })}
-          {table.revenue_delta_pct !== null ? (
-            <Text bold={Boolean(m.showDelta)} color={m.showDelta ? pctColor : COLORS.dim}>
-              {(m.showDelta ? pctStr : '').padStart(deltaW)}
-            </Text>
-          ) : null}
-        </Box>
-      ))}
-    </Box>
-  );
+    );
+  });
+
+  return rows;
 }
 
 export function PrecedentScreen({
@@ -102,12 +146,13 @@ export function PrecedentScreen({
   precedent: p,
   precedentIndex,
   precedentTotal,
+  scrollOffset,
   width,
   height
 }: PrecedentScreenProps) {
   const innerLines = Math.max(12, height - 2);
-  const contentWidth = Math.max(52, width - 4);
-  const isCompact = contentWidth < 88;
+  const fullContentWidth = Math.max(52, width - 4);
+  const contentWidth = fullContentWidth - 2; // reserve 2 cols for right-edge scroll rail
 
   const title = p.ticker ? `${p.ticker} · ${p.company}` : p.company;
   const subtitle = `Precedent ${precedentIndex + 1}/${precedentTotal}${p.years ? ` · ${p.years}` : ''}`;
@@ -116,204 +161,230 @@ export function PrecedentScreen({
   const edgarLabel = formatPrecedentLinkLabel(p.years);
   const edgarLink = p.edgar_url ? formatOsc8Link(edgarLabel, p.edgar_url) : null;
   const subjectLabel = item.ticker ? `${item.ticker} (${item.form})` : item.company;
-  const matchBasisText = (p.match_basis ?? [])
-    .map((s) => s.replace(/\bM And A\b/gi, 'M&A'))
-    .join(' · ');
+  const predicates = classifyMatchPredicates(p.match_basis);
   const summaryClean = cleanOptionalProse(p.summary);
   const isAdverse =
     p.episode_state.includes('Wind-Down') || p.episode_state.includes('Reversed');
 
-  const finTable = p.financial_table ?? null;
-  const hasFinRows = Boolean(
-    finTable &&
-      [finTable.pre, finTable.during, finTable.post].some(
-        (w) => w && (w.revenue !== null || w.operating_income !== null || w.fcf !== null)
-      )
-  );
-  const finMetricCount = hasFinRows && finTable
-    ? (['revenue', 'operating_income', 'fcf'] as const).filter((k) =>
-        [finTable.pre, finTable.during, finTable.post].some((w) => w && w[k] !== null)
-      ).length
-    : 0;
-  const finBlockLines = hasFinRows ? 1 + 1 + finMetricCount + 1 : 0; // rule + header + rows + gap
+  // Build flat 1-line-per-element document with ZERO text truncation.
+  const lines: React.ReactNode[] = [];
 
-  const summaryMaxLines = summaryClean ? (innerLines >= 28 ? 2 : 1) : 0;
-  const headerLines =
-    1 + // status pill + domain + SIC + EDGAR link
-    1 + // matched to subject + match basis
-    summaryMaxLines +
-    1 + // trajectory + episode state + disclosure count
-    1 + // breather
-    finBlockLines +
-    1;  // FILING TIMELINE section rule
-
-  const timelineBudget = Math.max(2, innerLines - headerLines);
-  const timeline = (p.timeline ?? []).slice(0, 4);
-
-  // Budget lines cleanly across chronological milestones
-  const milestoneBlocks: Array<{
-    m: NonNullable<WirePrecedent['timeline']>[number];
-    idx: number;
-    actionLines: string[];
-    motLine: string | null;
-    gapAfter: boolean;
-  }> = [];
-
-  let usedTl = 0;
-  for (let i = 0; i < timeline.length; i++) {
-    const m = timeline[i]!;
-    const remaining = timeline.length - i - 1;
-    const minForRest = remaining * 2;
-    const avail = timelineBudget - usedTl - minForRest;
-    if (avail < 2) break;
-
-    const maxActLines = avail >= 4 && timeline.length <= 3 ? 2 : avail >= 3 ? 2 : 1;
-    const actionLines = wrapText(m.action, Math.max(24, contentWidth - 4), maxActLines);
-    const motClean = cleanOptionalProse(m.motivation);
-    const canShowMot = Boolean(motClean) && avail >= 1 + actionLines.length + 1 && !isCompact;
-    const motLine = canShowMot && motClean
-      ? truncate(`Motivation: ${motClean}`, Math.max(24, contentWidth - 4))
-      : null;
-
-    const blockLines = 1 + Math.max(1, actionLines.length) + (motLine ? 1 : 0);
-    const gap = i < timeline.length - 1 && usedTl + blockLines + 1 + minForRest <= timelineBudget;
-    milestoneBlocks.push({ m, idx: i, actionLines, motLine, gapAfter: gap });
-    usedTl += blockLines + (gap ? 1 : 0);
-  }
-
-  return (
-    <TitledPanel title={title} subtitle={subtitle} width={width} height={height} accent>
-      {/* Row 1: Status Pill + Domain + SIC Industry + Clickable EDGAR Link */}
-      <Box justifyContent="space-between" flexShrink={0}>
-        <Text wrap="truncate">
+  // 1. Status pill + Domain + full untruncated SIC Industry + EDGAR link
+  const leftMetaLen = st.label.length + 3 + p.domain.length + (p.sic_industry ? 3 + p.sic_industry.length : 0);
+  const rightMetaLen = edgarLink ? edgarLabel.length + 2 : 0;
+  if (leftMetaLen + rightMetaLen <= contentWidth) {
+    lines.push(
+      <Box key="top-meta" justifyContent="space-between" width={contentWidth}>
+        <Text>
           <Text backgroundColor={st.bg} color={st.fg} bold> {st.label} </Text>
           <Text> </Text>
           <Text color={p.domain === 'Outside-Industry' ? COLORS.slate : COLORS.amber} bold>
             {p.domain}
           </Text>
-          {p.sic_industry ? (
-            <Text color={COLORS.muted}>
-              {' · '}
-              {truncate(p.sic_industry, isCompact ? 26 : 46)}
-            </Text>
-          ) : null}
+          {p.sic_industry ? <Text color={COLORS.muted}> · {p.sic_industry}</Text> : null}
         </Text>
-        {edgarLink ? (
-          <Text color={COLORS.slate} underline>{edgarLink}</Text>
-        ) : null}
+        {edgarLink ? <Text color={COLORS.slate} underline>{edgarLink}</Text> : null}
       </Box>
-
-      {/* Row 2: Why This Precedent Matched */}
-      <Box flexShrink={0}>
-        <Text wrap="truncate">
-          <Text bold color={COLORS.muted}>FOR: </Text>
-          <Text color={COLORS.cream} bold>{subjectLabel}</Text>
-          {matchBasisText ? (
-            <>
-              <Text color={COLORS.dim}>   ·   </Text>
-              <Text bold color={COLORS.muted}>MATCHED ON: </Text>
-              <Text color={COLORS.secondary}>
-                {truncate(matchBasisText, Math.max(16, contentWidth - subjectLabel.length - 26))}
-              </Text>
-            </>
-          ) : null}
-        </Text>
-      </Box>
-
-      {/* Row 3: Episode Summary */}
-      {summaryClean ? (
-        <LabeledText
-          label="CASE"
-          text={summaryClean}
-          width={contentWidth}
-          maxLines={summaryMaxLines}
-          labelColor={COLORS.cream}
-          bodyColor={COLORS.text}
-        />
-      ) : null}
-
-      {/* Row 4: Trajectory + Episode State + Count */}
-      <Box justifyContent="space-between" flexShrink={0}>
-        <Text wrap="truncate">
-          <Text bold color={COLORS.muted}>PATH: </Text>
-          <Text color={isAdverse ? COLORS.coral : COLORS.text}>
-            {truncate(p.trajectory_and_milestones, Math.max(20, contentWidth - 36))}
+    );
+  } else {
+    lines.push(
+      <Box key="top-meta-a" justifyContent="space-between" width={contentWidth}>
+        <Text>
+          <Text backgroundColor={st.bg} color={st.fg} bold> {st.label} </Text>
+          <Text> </Text>
+          <Text color={p.domain === 'Outside-Industry' ? COLORS.slate : COLORS.amber} bold>
+            {p.domain}
           </Text>
         </Text>
-        <Text color={COLORS.muted}>
-          {p.episode_state}
-          {p.situation_count ? ` · ${p.situation_count} filings` : ''}
-        </Text>
+        {edgarLink ? <Text color={COLORS.slate} underline>{edgarLink}</Text> : null}
       </Box>
+    );
+    if (p.sic_industry) {
+      wrapFullText(p.sic_industry, contentWidth).forEach((sl, sIdx) => {
+        lines.push(<Text key={`top-sic-${sIdx}`} color={COLORS.muted}>{sl}</Text>);
+      });
+    }
+  }
 
-      <Box flexShrink={0}><Text> </Text></Box>
+  // 2. Prominent Color-Coded Structural Match Predicates (Arc-Level Mechanism / Vehicle / Catalyst)
+  lines.push(<Text key="gap-top"> </Text>);
+  lines.push(
+    <SectionRule
+      key="rule-match"
+      label={`MATCHED TO ${subjectLabel.toUpperCase()}`}
+      rightTag="STRUCTURAL PREDICATES"
+      rightColor={COLORS.cream}
+      width={contentWidth}
+    />
+  );
+  if (predicates.length > 0) {
+    lines.push(...buildPredicatePillRows(predicates, '', contentWidth));
+  }
 
-      {/* Unpooled Pre -> During -> Post Financials */}
-      {hasFinRows && finTable ? (
-        <>
-          <SectionRule
-            label="UNPOOLED FINANCIALS"
-            rightTag={finTable.basis_label.toUpperCase()}
-            rightColor={COLORS.cream}
-            width={contentWidth}
-          />
-          <FinancialTableBlock table={finTable} width={contentWidth} />
-          <Box flexShrink={0}><Text> </Text></Box>
-        </>
-      ) : null}
+  // 3. Full Wrapped Episode Summary + Path
+  if (summaryClean) {
+    const prefix = 'CASE: ';
+    wrapFullText(`${prefix}${summaryClean}`, contentWidth).forEach((ln, idx) => {
+      lines.push(
+        idx === 0 && ln.startsWith(prefix) ? (
+          <Text key={`case-${idx}`}>
+            <Text bold color={COLORS.cream}>{prefix}</Text>
+            <Text color={COLORS.text}>{ln.slice(prefix.length)}</Text>
+          </Text>
+        ) : (
+          <Text key={`case-${idx}`} color={COLORS.text}>{ln}</Text>
+        )
+      );
+    });
+  }
 
-      {/* Chronological SEC Filing Timeline */}
+  const stateTag = `${p.episode_state}${p.situation_count ? ` · ${p.situation_count} filings` : ''}`;
+  const pathText = `PATH: ${p.trajectory_and_milestones}`;
+  if (pathText.length + stateTag.length + 3 <= contentWidth) {
+    lines.push(
+      <Box key="path-row" justifyContent="space-between" width={contentWidth}>
+        <Text>
+          <Text bold color={COLORS.muted}>PATH: </Text>
+          <Text color={isAdverse ? COLORS.coral : COLORS.text}>{p.trajectory_and_milestones}</Text>
+        </Text>
+        <Text color={COLORS.muted}>{stateTag}</Text>
+      </Box>
+    );
+  } else {
+    wrapFullText(pathText, contentWidth).forEach((ln, idx) => {
+      lines.push(
+        idx === 0 && ln.startsWith('PATH: ') ? (
+          <Text key={`path-${idx}`}>
+            <Text bold color={COLORS.muted}>PATH: </Text>
+            <Text color={isAdverse ? COLORS.coral : COLORS.text}>{ln.slice(6)}</Text>
+          </Text>
+        ) : (
+          <Text key={`path-${idx}`} color={isAdverse ? COLORS.coral : COLORS.text}>{ln}</Text>
+        )
+      );
+    });
+    lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
+  }
+
+  lines.push(<Text key="gap-fin"> </Text>);
+
+  // 4. Unpooled Pre -> During -> Post Financials Table
+  const finTable = p.financial_table ?? null;
+  const finRows = finTable ? buildFinancialTableRows(finTable, contentWidth) : [];
+  if (finTable && finRows.length > 0) {
+    lines.push(
       <SectionRule
-        label="FILING TIMELINE"
-        rightTag={
-          timeline.length > 0
-            ? `${timeline.length} KEY ${timeline.length === 1 ? 'DISCLOSURE' : 'DISCLOSURES'}`
-            : 'EDGAR'
-        }
-        rightColor={COLORS.slate}
+        key="rule-fin"
+        label="UNPOOLED FINANCIALS"
+        rightTag={finTable.basis_label.toUpperCase()}
+        rightColor={COLORS.cream}
         width={contentWidth}
       />
+    );
+    lines.push(...finRows);
+    lines.push(<Text key="gap-tl"> </Text>);
+  }
 
-      {milestoneBlocks.length === 0 ? (
-        <Box flexShrink={0}>
-          <Text color={COLORS.muted}>
-            No milestone filings cached for this case. Press [o] to open EDGAR or [c] for full Slinky MCP history.
+  // 5. Full Untruncated Chronological SEC Filing Timeline
+  const timeline = (p.timeline ?? []).slice(0, 4);
+  lines.push(
+    <SectionRule
+      key="rule-tl"
+      label="FILING TIMELINE"
+      rightTag={
+        timeline.length > 0
+          ? `${timeline.length} KEY ${timeline.length === 1 ? 'DISCLOSURE' : 'DISCLOSURES'}`
+          : 'EDGAR'
+      }
+      rightColor={COLORS.slate}
+      width={contentWidth}
+    />
+  );
+
+  if (timeline.length === 0) {
+    lines.push(
+      <Text key="tl-empty" color={COLORS.muted}>
+        No milestone filings cached for this case. Press [o] for EDGAR or [c] for Slinky MCP.
+      </Text>
+    );
+  } else {
+    timeline.forEach((m, idx) => {
+      const items8k = m.eight_k_items.length > 0 ? ` · Items ${m.eight_k_items.join(', ')}` : '';
+      const mLinkLabel = `SEC ${m.form}`;
+      const mLink = m.sec_url ? formatOsc8Link(mLinkLabel, m.sec_url) : null;
+
+      lines.push(
+        <Box key={`tl-h-${idx}`} justifyContent="space-between" width={contentWidth}>
+          <Text>
+            <Text color={COLORS.coral} bold>● </Text>
+            <Text bold color={COLORS.cream}>{formatFullDate(m.date)}</Text>
+            <Text color={COLORS.dim}> · </Text>
+            <Text color={COLORS.slate} bold>{m.form}</Text>
+            {items8k ? <Text color={COLORS.muted}>{items8k}</Text> : null}
+            {m.sec_url ? <Text color={COLORS.dim}>  [{idx + 1}]</Text> : null}
           </Text>
+          {mLink ? <Text color={COLORS.slate} underline>{mLink}</Text> : null}
         </Box>
-      ) : (
-        milestoneBlocks.map(({ m, idx, actionLines, motLine, gapAfter }) => {
-          const items8k = m.eight_k_items.length > 0 ? ` · Items ${m.eight_k_items.join(', ')}` : '';
-          const mLinkLabel = `SEC ${m.form}`;
-          const mLink = m.sec_url ? formatOsc8Link(mLinkLabel, m.sec_url) : null;
+      );
 
-          return (
-            <Box key={`${m.date}-${idx}`} flexDirection="column" flexShrink={0}>
-              <Box justifyContent="space-between">
-                <Text wrap="truncate">
-                  <Text color={COLORS.coral} bold>● </Text>
-                  <Text bold color={COLORS.cream}>{formatFullDate(m.date)}</Text>
-                  <Text color={COLORS.dim}> · </Text>
-                  <Text color={COLORS.slate} bold>{m.form}</Text>
-                  {items8k ? <Text color={COLORS.muted}>{items8k}</Text> : null}
-                  {m.sec_url ? <Text color={COLORS.dim}>  [{idx + 1}]</Text> : null}
-                </Text>
-                {mLink ? <Text color={COLORS.slate} underline>{mLink}</Text> : null}
-              </Box>
-              {actionLines.map((ln, lIdx) => (
-                <Text key={lIdx} color={COLORS.text} wrap="truncate">
-                  {'  '}{ln}
-                </Text>
-              ))}
-              {motLine ? (
-                <Text color={COLORS.muted} wrap="truncate">
-                  {'  '}{motLine}
-                </Text>
-              ) : null}
-              {gapAfter ? <Text> </Text> : null}
-            </Box>
+      // Full untruncated action prose
+      wrapFullText(m.action, Math.max(20, contentWidth - 2)).forEach((al, aIdx) => {
+        lines.push(
+          <Text key={`tl-a-${idx}-${aIdx}`} color={COLORS.text}>
+            {'  '}{al}
+          </Text>
+        );
+      });
+
+      // Full untruncated motivation prose (when present)
+      const motClean = cleanOptionalProse(m.motivation);
+      if (motClean) {
+        wrapFullText(`Motivation: ${motClean}`, Math.max(20, contentWidth - 2)).forEach((ml, mIdx) => {
+          lines.push(
+            <Text key={`tl-m-${idx}-${mIdx}`} color={COLORS.muted}>
+              {'  '}{ml}
+            </Text>
           );
-        })
-      )}
+        });
+      }
+
+      // Full untruncated expected outcome prose (when present)
+      const expClean = cleanOptionalProse(m.expected_outcome);
+      if (expClean) {
+        wrapFullText(`Expected outcome: ${expClean}`, Math.max(20, contentWidth - 2)).forEach((el, eIdx) => {
+          lines.push(
+            <Text key={`tl-e-${idx}-${eIdx}`} color={COLORS.muted}>
+              {'  '}{el}
+            </Text>
+          );
+        });
+      }
+
+      if (idx < timeline.length - 1) {
+        lines.push(<Text key={`tl-gap-${idx}`}> </Text>);
+      }
+    });
+  }
+
+  const maxScroll = Math.max(0, lines.length - innerLines);
+  const clampedScroll = Math.min(Math.max(0, scrollOffset), maxScroll);
+  const visibleLines = lines.slice(clampedScroll, clampedScroll + innerLines);
+  const scrollRail = buildScrollRail(lines.length, innerLines, clampedScroll, innerLines);
+
+  return (
+    <TitledPanel title={title} subtitle={subtitle} width={width} height={height} accent>
+      <Box flexDirection="row" flexShrink={0}>
+        <Box flexDirection="column" width={contentWidth} flexShrink={0}>
+          {visibleLines}
+        </Box>
+        <Box flexDirection="column" width={2} alignItems="flex-end" flexShrink={0}>
+          {scrollRail.map((glyph, i) => (
+            <Text key={i} color={glyph === '┃' ? COLORS.coral : COLORS.dim}>
+              {glyph}
+            </Text>
+          ))}
+        </Box>
+      </Box>
     </TitledPanel>
   );
 }

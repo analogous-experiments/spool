@@ -50,6 +50,7 @@ export function App({ initialCredentials }: AppProps) {
   const [overlay, setOverlay] = useState<ActiveOverlay>('none');
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [selectedPrecedentIndex, setSelectedPrecedentIndex] = useState<number>(0);
+  const [precedentScroll, setPrecedentScroll] = useState<number>(0);
   const [activeFilterIdx, setActiveFilterIdx] = useState<number | null>(null);
   const [filterCursor, setFilterCursor] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -308,18 +309,37 @@ export function App({ initialCredentials }: AppProps) {
       return;
     }
 
-    // 5. Level 3 — Precedent Case Dossier screen
+    // 5. Level 3 — Precedent Case Dossier screen (j/k scrolls full wrapped text, [/] cycles cases)
     if (screen === 'precedent') {
       if (key.escape || key.backspace || key.delete || input === 'h') {
+        setPrecedentScroll(0);
         setScreen('detail');
         return;
       }
       if (input === 'j' || key.downArrow) {
-        setSelectedPrecedentIndex((p) => Math.min(p + 1, Math.max(0, itemPrecedents.length - 1)));
+        setPrecedentScroll((s) => s + 1);
         return;
       }
       if (input === 'k' || key.upArrow) {
+        setPrecedentScroll((s) => Math.max(0, s - 1));
+        return;
+      }
+      if (input === 'd' || key.pageDown) {
+        setPrecedentScroll((s) => s + 8);
+        return;
+      }
+      if (input === 'u' || key.pageUp) {
+        setPrecedentScroll((s) => Math.max(0, s - 8));
+        return;
+      }
+      if (input === ']') {
+        setSelectedPrecedentIndex((p) => Math.min(p + 1, Math.max(0, itemPrecedents.length - 1)));
+        setPrecedentScroll(0);
+        return;
+      }
+      if (input === '[') {
         setSelectedPrecedentIndex((p) => Math.max(p - 1, 0));
+        setPrecedentScroll(0);
         return;
       }
       if (input === 'o' && selectedPrecedent) {
@@ -393,6 +413,7 @@ export function App({ initialCredentials }: AppProps) {
         return;
       }
       if (key.return && selectedPrecedent) {
+        setPrecedentScroll(0);
         setScreen('precedent');
         return;
       }
@@ -557,6 +578,7 @@ export function App({ initialCredentials }: AppProps) {
           precedent={selectedPrecedent}
           precedentIndex={selectedPrecedentIndex}
           precedentTotal={itemPrecedents.length}
+          scrollOffset={precedentScroll}
           width={columns}
           height={bodyHeight}
         />
@@ -605,7 +627,8 @@ export function App({ initialCredentials }: AppProps) {
           ) : screen === 'precedent' ? (
             <>
               <KeyCap k="Esc" label="back" />
-              <KeyCap k="j/k" label="case" />
+              <KeyCap k="j/k" label="scroll" />
+              <KeyCap k="[/]" label="case" />
               <KeyCap k="o" label="EDGAR" />
               {!compactFooter ? <KeyCap k="1–4" label="filing" /> : null}
               <KeyCap k="s" label="share" />

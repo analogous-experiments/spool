@@ -11,6 +11,7 @@ import {
   buildPrecedentCard,
   buildPrecedentCaseCard,
   buildPrecedentCasePrompt,
+  classifyMatchPredicates,
   cleanOptionalProse,
   formatCalendarDate,
   formatFeedMarkdown,
@@ -20,6 +21,7 @@ import {
   formatOsc8Link,
   fullKindLabel,
   truncate,
+  wrapFullText,
   wrapText
 } from '../src/format.js';
 import type { WireFeedItem, WirePrecedent } from '../src/types.js';
@@ -162,11 +164,26 @@ test('formatFinancialDelta and buildAgentPrompt preserve unpooled basis and MCP 
   assert.ok(caseCard.includes('Dec 01, 2025') || caseCard.includes('May 01, 2025'));
 });
 
-test('wrapText and truncate bound output strictly', () => {
+test('wrapText, wrapFullText, truncate, and classifyMatchPredicates work cleanly', () => {
   assert.equal(truncate('abcdefghij', 6), 'abcde…');
   const wrapped = wrapText('one two three four five six seven eight nine', 12, 2);
   assert.equal(wrapped.length, 2);
   assert.ok((wrapped[1] ?? '').endsWith('…'));
+
+  const full = wrapFullText('one two three four five six seven eight nine', 12);
+  assert.ok(full.length >= 4);
+  assert.equal(full.join(' '), 'one two three four five six seven eight nine');
+
+  const preds = classifyMatchPredicates([
+    'Platform Expansion',
+    'M And A Transaction',
+    'Acquisition Trigger'
+  ]);
+  assert.deepEqual(preds, [
+    { role: 'mechanism', label: 'Platform Expansion' },
+    { role: 'vehicle', label: 'M&A Transaction' },
+    { role: 'catalyst', label: 'Acquisition Trigger' }
+  ]);
 });
 
 test('credential store round-trips and rejects malformed tokens', () => {

@@ -31,6 +31,137 @@ export function truncate(text: string, maxLen: number): string {
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+export type MatchPredicateRole = 'mechanism' | 'vehicle' | 'catalyst' | 'type' | 'objective';
+
+export interface ClassifiedPredicate {
+  role: MatchPredicateRole;
+  label: string;
+}
+
+const MECHANISM_SET = new Set([
+  'organic restructuring',
+  'product diversification',
+  'regulatory adaptation',
+  'platform expansion',
+  'market exit',
+  'geographic expansion',
+  'channel expansion',
+  'product development',
+  'partnership distribution',
+  'product replatform',
+  'vertical integration',
+  'pricing strategy change'
+]);
+
+const VEHICLE_SET = new Set([
+  'capital markets transaction',
+  'operational rollout',
+  'm&a transaction',
+  'm and a transaction',
+  'organizational restructuring',
+  'leadership transition',
+  'regulatory process',
+  'asset transaction',
+  'partnership agreement',
+  'legal resolution'
+]);
+
+const CATALYST_SET = new Set([
+  'demand shift',
+  'cost pressure',
+  'distress signal',
+  'regulatory change',
+  'leadership change',
+  'competitive threat',
+  'interest rate pressure',
+  'acquisition trigger',
+  'investor pressure',
+  'capital constraint',
+  'market decline',
+  'technology shift',
+  'monetization failure',
+  'cybersecurity threat'
+]);
+
+const KIND_LABEL_SET = new Set(
+  Object.values(FULL_KIND_LABELS).map((v) => v.toLowerCase())
+);
+
+export function normalizePredicateDisplay(raw: string): string {
+  return raw
+    .replace(/\bM And A\b/gi, 'M&A')
+    .replace(/\bAi\b/g, 'AI')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function classifyMatchPredicates(matchBasis: string[] | undefined): ClassifiedPredicate[] {
+  if (!matchBasis || matchBasis.length === 0) return [];
+  const out: ClassifiedPredicate[] = [];
+  for (const raw of matchBasis) {
+    const label = normalizePredicateDisplay(raw);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    let role: MatchPredicateRole;
+    if (MECHANISM_SET.has(key)) {
+      role = 'mechanism';
+    } else if (VEHICLE_SET.has(key)) {
+      role = 'vehicle';
+    } else if (CATALYST_SET.has(key)) {
+      role = 'catalyst';
+    } else if (KIND_LABEL_SET.has(key)) {
+      role = 'type';
+    } else {
+      role = 'objective';
+    }
+    out.push({ role, label });
+  }
+  return out;
+}
+
+/** Wrap text completely across as many lines as needed with zero ellipsis truncation. */
+export function wrapFullText(text: string, width: number): string[] {
+  const safeWidth = Math.max(12, width);
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      if (word.length <= safeWidth) {
+        current = word;
+      } else {
+        let rest = word;
+        while (rest.length > safeWidth) {
+          lines.push(rest.slice(0, safeWidth));
+          rest = rest.slice(safeWidth);
+        }
+        current = rest;
+      }
+      continue;
+    }
+    if (current.length + 1 + word.length <= safeWidth) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      if (word.length <= safeWidth) {
+        current = word;
+      } else {
+        let rest = word;
+        while (rest.length > safeWidth) {
+          lines.push(rest.slice(0, safeWidth));
+          rest = rest.slice(safeWidth);
+        }
+        current = rest;
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 export function wrapText(text: string, width: number, maxLines: number): string[] {
   const safeWidth = Math.max(12, width);
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -92,7 +223,12 @@ export function formatFullDate(iso: string): string {
 export function cleanOptionalProse(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!trimmed || /^(?:null|none|n\/?a|undefined|-+)$/i.test(trimmed)) return null;
+  if (
+    !trimmed ||
+    /^(?:null|none|n\/?a|undefined|unknown(?:_[a-z0-9_]+)?|-+)$/i.test(trimmed)
+  ) {
+    return null;
+  }
   return trimmed;
 }
 

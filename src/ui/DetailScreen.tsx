@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import {
+  classifyMatchPredicates,
   cleanOptionalProse,
   formatCalendarDate,
   formatFilingLinkLabel,
@@ -8,15 +9,16 @@ import {
   formatOsc8Link,
   formatPrecedentLinkLabel,
   fullKindLabel,
-  truncate
+  wrapFullText,
+  type ClassifiedPredicate
 } from '../format.js';
 import type { WireFeedItem } from '../types.js';
-import { COLORS, issuerStatusStyle, kindColor } from './colors.js';
+import { COLORS, issuerStatusStyle, kindColor, PREDICATE_STYLES } from './colors.js';
 import {
+  buildScrollRail,
   CohortBar,
   DeltaReadout,
   DomainBar,
-  LabeledText,
   SectionRule,
   TitledPanel
 } from './primitives.js';
@@ -30,6 +32,74 @@ interface DetailScreenProps {
   height: number;
 }
 
+function buildPredicateLines(
+  preds: ClassifiedPredicate[],
+  prefix: string,
+  width: number
+): React.ReactNode[] {
+  if (preds.length === 0) return [];
+  const rows: ClassifiedPredicate[][] = [];
+  let cur: ClassifiedPredicate[] = [];
+  let curLen = prefix.length;
+
+  for (const p of preds) {
+    const st = PREDICATE_STYLES[p.role];
+    const chipLen = st.roleLabel.length + 1 + p.label.length + 2 + 3;
+    if (cur.length > 0 && curLen + chipLen > width) {
+      rows.push(cur);
+      cur = [p];
+      curLen = prefix.length + chipLen;
+    } else {
+      cur.push(p);
+      curLen += chipLen;
+    }
+  }
+  if (cur.length > 0) rows.push(cur);
+
+  return rows.map((rowPreds, rIdx) => (
+    <Box key={`pred-row-${rIdx}`} flexShrink={0}>
+      <Text bold color={COLORS.muted}>
+        {rIdx === 0 ? prefix : ' '.repeat(prefix.length)}
+      </Text>
+      {rowPreds.map((p, pIdx) => {
+        const st = PREDICATE_STYLES[p.role];
+        return (
+          <React.Fragment key={`${p.role}-${p.label}-${pIdx}`}>
+            {pIdx > 0 ? <Text>   </Text> : null}
+            <Text color={st.fg} bold>{st.roleLabel} </Text>
+            <Text backgroundColor={st.bg} color={st.fg} bold>{` ${p.label} `}</Text>
+          </React.Fragment>
+        );
+      })}
+    </Box>
+  ));
+}
+
+function pushLabeledWrapped(
+  out: React.ReactNode[],
+  keyPrefix: string,
+  label: string,
+  text: string,
+  width: number,
+  labelColor: string,
+  bodyColor: string
+): void {
+  const prefix = `${label}: `;
+  const lines = wrapFullText(`${prefix}${text}`, width);
+  lines.forEach((line, idx) => {
+    out.push(
+      idx === 0 && line.startsWith(prefix) ? (
+        <Text key={`${keyPrefix}-${idx}`}>
+          <Text bold color={labelColor}>{prefix}</Text>
+          <Text color={bodyColor}>{line.slice(prefix.length)}</Text>
+        </Text>
+      ) : (
+        <Text key={`${keyPrefix}-${idx}`} color={bodyColor}>{line}</Text>
+      )
+    );
+  });
+}
+
 export function DetailScreen({
   item,
   index,
@@ -39,8 +109,9 @@ export function DetailScreen({
   height
 }: DetailScreenProps) {
   const innerLines = Math.max(12, height - 2);
-  const contentWidth = Math.max(52, width - 4);
-  const isCompact = contentWidth < 90;
+  const fullContentWidth = Math.max(52, width - 4);
+  const contentWidth = fullContentWidth - 2; // reserve 2 cols for right-edge scroll rail
+  const isCompact = contentWidth < 88;
 
   const title = item.ticker ? `${item.ticker} · ${item.company}` : item.company;
   const items8k = item.eight_k_items.length > 0 ? ` · Items ${item.eight_k_items.join(', ')}` : '';
@@ -51,249 +122,253 @@ export function DetailScreen({
   const filingLink = item.sec_url ? formatOsc8Link(filingLinkLabel, item.sec_url) : null;
   const motivationText = cleanOptionalProse(item.motivation);
   const expectedOutcomeText = cleanOptionalProse(item.expected_outcome);
+  const scopeColor = item.cohort.cohort_scope === 'full_cohort' ? COLORS.sage : COLORS.cream;
 
-  const actionMax = motivationText || expectedOutcomeText ? 2 : innerLines >= 30 ? 3 : 2;
-  const motMax = motivationText ? 1 : 0;
-  const expMax = expectedOutcomeText ? 1 : 0;
-
-  const usedHeaderLines =
-    1 + // TYPE + OBJECTIVE + formatted filing link
-    actionMax +
-    motMax +
-    expMax +
-    1 + // blank breather
-    1 + // COHORT rule
-    2 + // CohortBar
-    1 + // DomainBar
-    1 + // blank breather
-    1;  // PRECEDENTS rule
-
-  const precBudget = Math.max(0, innerLines - usedHeaderLines);
   const precs = item.precedents.slice(0, 4);
+  const sharedPreds = classifyMatchPredicates(precs[0]?.match_basis);
 
-  // Dynamically fit summary + delta + gap inside exact vertical budget with zero clipping.
-  const blocks: Array<{
-    prec: WireFeedItem['precedents'][number];
-    showSummary: boolean;
-    showDelta: boolean;
-    gapAfter: boolean;
-  }> = [];
+  // Build flat exact-height virtual lines with ZERO prose truncation.
+  const lines: React.ReactNode[] = [];
 
-  const canShowSummaryAll = precs.length * 3 <= precBudget;
-  let usedPrecLines = 0;
-  for (let i = 0; i < precs.length; i++) {
-    const prec = precs[i]!;
-    const remainingSlots = precs.length - i - 1;
-    const minReservedForRest = remainingSlots * 2;
-    const avail = precBudget - usedPrecLines - minReservedForRest;
+  // 1. Top meta row + formatted SEC link
+  lines.push(
+    <Box key="meta-top" justifyContent="space-between" width={contentWidth}>
+      <Text>
+        <Text bold color={COLORS.muted}>TYPE: </Text>
+        <Text bold color={kindColor(item.situation_kind)}>{fullType}</Text>
+        {item.strategic_intent ? (
+          <>
+            <Text color={COLORS.dim}>  ·  </Text>
+            <Text bold color={COLORS.muted}>OBJECTIVE: </Text>
+            <Text color={COLORS.text}>{item.strategic_intent}</Text>
+          </>
+        ) : null}
+      </Text>
+      {filingLink ? <Text color={COLORS.slate} underline>{filingLink}</Text> : null}
+    </Box>
+  );
 
-    const hasSummary = Boolean(cleanOptionalProse(prec.summary));
-    const hasDelta = Boolean(formatFinancialDelta(prec.financial_delta));
+  // 2. Full untruncated ACTION / MOTIVATION / EXPECTED OUTCOME
+  pushLabeledWrapped(lines, 'act', 'ACTION', item.action, contentWidth, COLORS.cream, COLORS.text);
+  if (motivationText) {
+    pushLabeledWrapped(
+      lines,
+      'mot',
+      'MOTIVATION',
+      motivationText,
+      contentWidth,
+      COLORS.slate,
+      COLORS.secondary
+    );
+  }
+  if (expectedOutcomeText) {
+    pushLabeledWrapped(
+      lines,
+      'exp',
+      'EXPECTED OUTCOME',
+      expectedOutcomeText,
+      contentWidth,
+      COLORS.sage,
+      COLORS.secondary
+    );
+  }
 
-    let showSummary = hasSummary && canShowSummaryAll && avail >= 3;
-    let lines = 2 + (showSummary ? 1 : 0);
-    let showDelta = hasDelta && avail >= lines + 1;
-    if (showDelta) lines += 1;
+  lines.push(<Text key="gap-1"> </Text>);
 
-    // On tight terminals, prefer summary over delta if only 3 lines fit for a row.
-    if (!showSummary && hasSummary && avail >= 3) {
-      showSummary = true;
-      lines = 3;
-      showDelta = false;
+  // 3. Structural Cohort & Prominent Color-Coded Match Predicates
+  lines.push(
+    <SectionRule
+      key="rule-cohort"
+      label="COHORT"
+      rightTag={item.cohort.cohort_scope_label}
+      rightColor={scopeColor}
+      width={contentWidth}
+    />
+  );
+  if (sharedPreds.length > 0) {
+    lines.push(...buildPredicateLines(sharedPreds, 'MATCHED ON: ', contentWidth));
+  }
+  // CohortBar renders 2 rows; push as 2 exact-height placeholders via wrapper awareness
+  const cohortBarStart = lines.length;
+  lines.push(<CohortBar key="cohort-bar-row" counts={item.cohort.episode_state_counts} width={contentWidth} />);
+  // Account for CohortBar taking 2 lines in terminal layout by tracking visual height precisely below
+  lines.push(<DomainBar key="domain-bar" cohort={item.cohort} width={contentWidth} />);
+  lines.push(<Text key="gap-2"> </Text>);
+
+  // 4. Interactive Precedents Section
+  lines.push(
+    <SectionRule
+      key="rule-precs"
+      label="HISTORICAL PRECEDENTS"
+      rightTag={isCompact ? 'ENTER TO OPEN' : 'j/k SELECT · ENTER TO INSPECT'}
+      rightColor={COLORS.coral}
+      width={contentWidth}
+    />
+  );
+
+  const precRowRanges: Array<{ start: number; end: number }> = [];
+  if (precs.length === 0) {
+    lines.push(
+      <Text key="no-precs" color={COLORS.muted}>No matched historical precedents.</Text>
+    );
+  } else {
+    precs.forEach((p, idx) => {
+      const start = lines.length;
+      const isFocused = idx === selectedPrecedentIndex;
+      const rowBg = isFocused ? COLORS.selectedBg : undefined;
+      const rail = isFocused ? '▌ ' : '  ';
+      const railColor = isFocused ? COLORS.coral : COLORS.dim;
+
+      const st = issuerStatusStyle(p.issuer_status);
+      const linkLabel = formatPrecedentLinkLabel(p.years);
+      const formattedLink = p.edgar_url ? formatOsc8Link(linkLabel, p.edgar_url) : p.years ?? '';
+      const labelName = `${p.company}${p.ticker ? ` (${p.ticker})` : ''}`;
+      const isAdverse =
+        p.episode_state.includes('Wind-Down') || p.episode_state.includes('Reversed');
+      const summaryClean = cleanOptionalProse(p.summary);
+
+      // Line 1: Rank + Company + Status Pill + EDGAR link
+      lines.push(
+        <Box key={`p-${p.arc_id}-h`} justifyContent="space-between" width={contentWidth}>
+          <Text backgroundColor={rowBg}>
+            <Text backgroundColor={rowBg} color={railColor} bold>{rail}</Text>
+            <Text backgroundColor={rowBg} color={isFocused ? COLORS.coral : COLORS.muted} bold>
+              {idx + 1}.{' '}
+            </Text>
+            <Text backgroundColor={rowBg} bold color={isFocused ? COLORS.cream : COLORS.text}>
+              {labelName}
+            </Text>
+            <Text backgroundColor={rowBg}> </Text>
+            <Text backgroundColor={st.bg} color={st.fg} bold> {st.label} </Text>
+          </Text>
+          {p.edgar_url ? (
+            <Text backgroundColor={rowBg} color={COLORS.slate} underline>{formattedLink}</Text>
+          ) : (
+            <Text backgroundColor={rowBg} color={COLORS.muted}>{formattedLink}</Text>
+          )}
+        </Box>
+      );
+
+      // Line 2+: Full wrapped episode summary (zero truncation)
+      if (summaryClean) {
+        const sumLines = wrapFullText(summaryClean, Math.max(20, contentWidth - 6));
+        sumLines.forEach((sl, sIdx) => {
+          lines.push(
+            <Text key={`p-${p.arc_id}-s-${sIdx}`} backgroundColor={rowBg}>
+              <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
+              <Text backgroundColor={rowBg} color={isFocused ? COLORS.text : COLORS.secondary}>
+                {'   '}{sl}
+              </Text>
+            </Text>
+          );
+        });
+      }
+
+      // Line 3+: Domain · full SIC Industry · full Trajectory (wrapped cleanly, zero truncation)
+      const metaFull = `${p.domain}${p.sic_industry ? ` · ${p.sic_industry}` : ''} · ${p.trajectory_and_milestones}`;
+      const metaLines = wrapFullText(metaFull, Math.max(20, contentWidth - 6));
+      metaLines.forEach((ml, mIdx) => {
+        if (mIdx === 0 && ml.startsWith(p.domain)) {
+          const rest = ml.slice(p.domain.length);
+          lines.push(
+            <Text key={`p-${p.arc_id}-m-${mIdx}`} backgroundColor={rowBg}>
+              <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
+              <Text backgroundColor={rowBg}>{'   '}</Text>
+              <Text
+                backgroundColor={rowBg}
+                color={p.domain === 'Outside-Industry' ? COLORS.slate : COLORS.amber}
+              >
+                {p.domain}
+              </Text>
+              <Text backgroundColor={rowBg} color={isAdverse ? COLORS.coral : COLORS.muted}>
+                {rest}
+              </Text>
+            </Text>
+          );
+        } else {
+          lines.push(
+            <Text key={`p-${p.arc_id}-m-${mIdx}`} backgroundColor={rowBg}>
+              <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
+              <Text backgroundColor={rowBg} color={isAdverse ? COLORS.coral : COLORS.muted}>
+                {'   '}{ml}
+              </Text>
+            </Text>
+          );
+        }
+      });
+
+      // Line 4: Unpooled FY / Q financial delta
+      if (p.financial_delta && formatFinancialDelta(p.financial_delta)) {
+        lines.push(
+          <Box key={`p-${p.arc_id}-d`} width={contentWidth}>
+            <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
+            <DeltaReadout delta={p.financial_delta} width={contentWidth - 2} />
+          </Box>
+        );
+      }
+
+      const end = lines.length - 1;
+      precRowRanges.push({ start, end });
+      if (idx < precs.length - 1) {
+        lines.push(<Text key={`p-${p.arc_id}-gap`}> </Text>);
+      }
+    });
+  }
+
+  // Exact visual row count accounting for CohortBar occupying 2 rows
+  const rowHeightOf = (idx: number) => (idx === cohortBarStart ? 2 : 1);
+  const prefixVisualY: number[] = [];
+  let totalVisualLines = 0;
+  for (let i = 0; i < lines.length; i++) {
+    prefixVisualY.push(totalVisualLines);
+    totalVisualLines += rowHeightOf(i);
+  }
+
+  // Auto-scroll smoothly so the focused precedent is ALWAYS 100% visible while starting at top (0) when possible
+  let scrollVisualStart = 0;
+  const focusedRange = precRowRanges[selectedPrecedentIndex];
+  if (totalVisualLines > innerLines && focusedRange) {
+    const focusBottom = prefixVisualY[focusedRange.end]! + rowHeightOf(focusedRange.end);
+    const focusTop = prefixVisualY[focusedRange.start]!;
+    if (focusBottom > innerLines) {
+      scrollVisualStart = Math.min(
+        Math.max(0, totalVisualLines - innerLines),
+        Math.max(0, focusBottom - innerLines)
+      );
     }
-
-    const gap =
-      i < precs.length - 1 && usedPrecLines + lines + 1 + minReservedForRest <= precBudget ? 1 : 0;
-
-    if (usedPrecLines + lines <= precBudget) {
-      blocks.push({ prec, showSummary, showDelta, gapAfter: gap === 1 });
-      usedPrecLines += lines + gap;
-    } else if (usedPrecLines + 2 <= precBudget) {
-      blocks.push({ prec, showSummary: false, showDelta: false, gapAfter: false });
-      usedPrecLines += 2;
+    if (focusTop < scrollVisualStart) {
+      scrollVisualStart = focusTop;
     }
   }
 
-  const scopeColor = item.cohort.cohort_scope === 'full_cohort' ? COLORS.sage : COLORS.cream;
+  // Slice nodes fitting cleanly inside innerLines
+  const visibleNodes: React.ReactNode[] = [];
+  let usedVis = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const y = prefixVisualY[i]!;
+    const h = rowHeightOf(i);
+    if (y + h <= scrollVisualStart) continue;
+    if (usedVis + h > innerLines) break;
+    visibleNodes.push(lines[i]);
+    usedVis += h;
+  }
+
+  const scrollRail = buildScrollRail(totalVisualLines, innerLines, scrollVisualStart, innerLines);
 
   return (
     <TitledPanel title={title} subtitle={subtitle} width={width} height={height} accent>
-      {/* Top Disclosure Meta Row + Formatted Clickable SEC Link */}
-      <Box justifyContent="space-between" flexShrink={0}>
-        <Text wrap="truncate">
-          <Text bold color={COLORS.muted}>TYPE: </Text>
-          <Text bold color={kindColor(item.situation_kind)}>{fullType}</Text>
-          {item.strategic_intent && !isCompact ? (
-            <>
-              <Text color={COLORS.dim}>   ·   </Text>
-              <Text bold color={COLORS.muted}>OBJECTIVE: </Text>
-              <Text color={COLORS.text}>
-                {truncate(item.strategic_intent, Math.max(16, contentWidth - 52))}
-              </Text>
-            </>
-          ) : item.strategic_intent ? (
-            <>
-              <Text color={COLORS.dim}> · </Text>
-              <Text color={COLORS.text}>
-                {truncate(item.strategic_intent, Math.max(12, contentWidth - 40))}
-              </Text>
-            </>
-          ) : null}
-        </Text>
-        {filingLink ? (
-          <Text color={COLORS.slate} underline>
-            {filingLink}
-          </Text>
-        ) : null}
-      </Box>
-
-      {/* Live Filing Prose */}
-      <LabeledText
-        label="ACTION"
-        text={item.action}
-        width={contentWidth}
-        maxLines={actionMax}
-        labelColor={COLORS.cream}
-        bodyColor={COLORS.text}
-      />
-
-      {motivationText ? (
-        <LabeledText
-          label="MOTIVATION"
-          text={motivationText}
-          width={contentWidth}
-          maxLines={motMax}
-          labelColor={COLORS.slate}
-          bodyColor={COLORS.secondary}
-        />
-      ) : null}
-
-      {expectedOutcomeText ? (
-        <LabeledText
-          label="EXPECTED OUTCOME"
-          text={expectedOutcomeText}
-          width={contentWidth}
-          maxLines={expMax}
-          labelColor={COLORS.sage}
-          bodyColor={COLORS.secondary}
-        />
-      ) : null}
-
-      <Box flexShrink={0}><Text> </Text></Box>
-
-      {/* Structural Cohort Visual */}
-      <SectionRule
-        label="COHORT"
-        rightTag={item.cohort.cohort_scope_label}
-        rightColor={scopeColor}
-        width={contentWidth}
-      />
-      <CohortBar counts={item.cohort.episode_state_counts} width={contentWidth} />
-      <DomainBar cohort={item.cohort} width={contentWidth} />
-
-      <Box flexShrink={0}><Text> </Text></Box>
-
-      {/* Interactive Cross-Industry Historical Precedents */}
-      <SectionRule
-        label="HISTORICAL PRECEDENTS"
-        rightTag={isCompact ? 'ENTER TO OPEN' : 'j/k SELECT · ENTER TO INSPECT'}
-        rightColor={COLORS.coral}
-        width={contentWidth}
-      />
-
-      {blocks.length === 0 ? (
-        <Box flexShrink={0}>
-          <Text color={COLORS.muted}>No matched historical precedents.</Text>
+      <Box flexDirection="row" flexShrink={0}>
+        <Box flexDirection="column" width={contentWidth} flexShrink={0}>
+          {visibleNodes}
         </Box>
-      ) : (
-        blocks.map(({ prec: p, showSummary, showDelta, gapAfter }, idx) => {
-          const isFocused = idx === selectedPrecedentIndex;
-          const rowBg = isFocused ? COLORS.selectedBg : undefined;
-          const rail = isFocused ? '▌ ' : '  ';
-          const railColor = isFocused ? COLORS.coral : COLORS.dim;
-
-          const st = issuerStatusStyle(p.issuer_status);
-          const linkLabel = formatPrecedentLinkLabel(p.years);
-          const formattedLink = p.edgar_url ? formatOsc8Link(linkLabel, p.edgar_url) : p.years ?? '';
-          const rightBudget = st.label.length + 3 + linkLabel.length + 4;
-          const nameMax = Math.max(18, contentWidth - rightBudget - 6);
-          const labelName = `${p.company}${p.ticker ? ` (${p.ticker})` : ''}`;
-          const isAdverse =
-            p.episode_state.includes('Wind-Down') || p.episode_state.includes('Reversed');
-
-          const sicCap = isCompact ? 20 : 38;
-          const sicText = p.sic_industry ? truncate(p.sic_industry, sicCap) : '';
-          const metaPrefixLen = 5 + p.domain.length + (sicText ? 3 + sicText.length : 0) + 3;
-          const trajMax = Math.max(16, contentWidth - metaPrefixLen);
-          const summaryClean = cleanOptionalProse(p.summary);
-
-          return (
-            <Box key={p.arc_id} flexDirection="column" flexShrink={0}>
-              {/* Line 1: Focus Rail + Rank + Company + Status Pill + Formatted EDGAR Link */}
-              <Box justifyContent="space-between">
-                <Text backgroundColor={rowBg} wrap="truncate">
-                  <Text backgroundColor={rowBg} color={railColor} bold>{rail}</Text>
-                  <Text backgroundColor={rowBg} color={isFocused ? COLORS.coral : COLORS.muted} bold>
-                    {idx + 1}.{' '}
-                  </Text>
-                  <Text backgroundColor={rowBg} bold color={isFocused ? COLORS.cream : COLORS.text}>
-                    {truncate(labelName, nameMax)}
-                  </Text>
-                  <Text backgroundColor={rowBg}> </Text>
-                  <Text backgroundColor={st.bg} color={st.fg} bold> {st.label} </Text>
-                </Text>
-                {p.edgar_url ? (
-                  <Text backgroundColor={rowBg} color={COLORS.slate} underline>{formattedLink}</Text>
-                ) : (
-                  <Text backgroundColor={rowBg} color={COLORS.muted}>{formattedLink}</Text>
-                )}
-              </Box>
-
-              {/* Line 2 (Optional): 1-line episode summary explaining WHAT this company actually did */}
-              {showSummary && summaryClean ? (
-                <Text backgroundColor={rowBg} wrap="truncate">
-                  <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
-                  <Text backgroundColor={rowBg} color={isFocused ? COLORS.text : COLORS.secondary}>
-                    {'   '}{truncate(summaryClean, Math.max(20, contentWidth - 6))}
-                  </Text>
-                </Text>
-              ) : null}
-
-              {/* Line 3: Domain · SIC Industry · Trajectory & 8-K Milestones */}
-              <Text backgroundColor={rowBg} wrap="truncate">
-                <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
-                <Text backgroundColor={rowBg} color={COLORS.muted}>   </Text>
-                <Text
-                  backgroundColor={rowBg}
-                  color={p.domain === 'Outside-Industry' ? COLORS.slate : COLORS.amber}
-                >
-                  {p.domain}
-                </Text>
-                {sicText ? (
-                  <Text backgroundColor={rowBg} color={COLORS.muted}> · {sicText}</Text>
-                ) : null}
-                <Text backgroundColor={rowBg} color={COLORS.dim}> · </Text>
-                <Text
-                  backgroundColor={rowBg}
-                  color={isAdverse ? COLORS.coral : COLORS.secondary}
-                >
-                  {truncate(p.trajectory_and_milestones, trajMax)}
-                </Text>
-              </Text>
-
-              {/* Line 4: Unpooled FY / Q Financial Delta */}
-              {showDelta && p.financial_delta ? (
-                <Box>
-                  <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
-                  <DeltaReadout delta={p.financial_delta} width={contentWidth - 2} />
-                </Box>
-              ) : null}
-
-              {gapAfter ? <Text> </Text> : null}
-            </Box>
-          );
-        })
-      )}
+        <Box flexDirection="column" width={2} alignItems="flex-end" flexShrink={0}>
+          {scrollRail.map((glyph, i) => (
+            <Text key={i} color={glyph === '┃' ? COLORS.coral : COLORS.dim}>
+              {glyph}
+            </Text>
+          ))}
+        </Box>
+      </Box>
     </TitledPanel>
   );
 }

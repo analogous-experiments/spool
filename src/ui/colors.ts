@@ -53,6 +53,19 @@ export function issuerStatusStyle(status: string): { label: string; fg: string; 
   return { label: 'ACTIVE', fg: COLORS.darkInk, bg: COLORS.sage };
 }
 
+export type PredicateRole = 'mechanism' | 'vehicle' | 'catalyst' | 'type' | 'objective';
+
+export const PREDICATE_STYLES: Record<
+  PredicateRole,
+  { roleLabel: string; fg: string; bg: string }
+> = {
+  mechanism: { roleLabel: 'MECHANISM', fg: COLORS.sage, bg: '#223326' },
+  vehicle: { roleLabel: 'VEHICLE', fg: COLORS.slate, bg: '#1F2F3B' },
+  catalyst: { roleLabel: 'CATALYST', fg: COLORS.coral, bg: '#3E2224' },
+  type: { roleLabel: 'TYPE', fg: COLORS.cream, bg: '#382C1E' },
+  objective: { roleLabel: 'OBJECTIVE', fg: COLORS.amber, bg: '#38291D' }
+};
+
 export const STATE_VISUALS: Record<string, { short: string; color: string; glyph: string }> = {
   'Active (<12m)': { short: 'Active', color: COLORS.sage, glyph: '█' },
   'Dormant (>12m)': { short: 'Dormant', color: COLORS.slate, glyph: '▓' },
