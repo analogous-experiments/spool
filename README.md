@@ -20,13 +20,13 @@ Spool is an open-source TUI for SEC filings paired with historical precedents. I
 Requires Node.js >= 20. No account is required to browse the feed.
 
 ```bash
-npx @slinky/spool
+npx @slinky-so/spool
 ```
 
 Or install globally:
 
 ```bash
-npm install -g @slinky/spool
+npm install -g @slinky-so/spool
 spool
 ```
 
