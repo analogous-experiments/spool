@@ -326,20 +326,35 @@ export function buildAgentPrompt(item: WireFeedItem): string {
     .join('\n');
 }
 
+export function getPrecedentCaseId(
+  prec: Pick<WirePrecedent, 'case_id' | 'arc_id'>
+): number | null {
+  return prec.case_id ?? prec.arc_id ?? null;
+}
+
 export function buildPrecedentCasePrompt(item: WireFeedItem, prec: WirePrecedent): string {
   const subject = item.ticker ? `${item.company} (${item.ticker})` : item.company;
   const precLabel = prec.ticker ? `${prec.company} (${prec.ticker})` : prec.company;
+  const caseId = getPrecedentCaseId(prec);
+  const caseIntro =
+    caseId !== null
+      ? `historical precedent case_id ${caseId} (${precLabel})`
+      : `historical precedent ${precLabel}`;
+  const stepOne =
+    caseId !== null
+      ? `1. Call get_case_details(case_ids=[${caseId}]) to pull the complete chronological SEC filing trail and full unpooled FY/Q financial windows.`
+      : `1. Call search_precedents for ${precLabel} to pull the complete chronological SEC filing trail and full unpooled FY/Q financial windows.`;
   const basis = prec.match_basis?.length ? `Shared coordinates: ${prec.match_basis.join(' · ')}\n` : '';
   const summary = prec.summary ? `Precedent summary: ${prec.summary}\n` : '';
   const edgarLine = prec.edgar_url ? `Precedent EDGAR: ${prec.edgar_url}\n` : '';
   return [
-    `Using the Slinky MCP server (${MCP_ENDPOINT_URL} — docs: https://slinky.so), inspect historical precedent case_id ${prec.arc_id} (${precLabel}) and compare it to ${subject}'s recent ${item.form} filing:`,
+    `Using the Slinky MCP server (${MCP_ENDPOINT_URL} — docs: https://slinky.so), inspect ${caseIntro} and compare it to ${subject}'s recent ${item.form} filing:`,
     '',
     `Subject Filing: ${subject} — ${item.form} (${item.filing_date}): ${item.action}`,
     `Precedent Case: ${precLabel} [${prec.issuer_status}] · ${prec.domain}${prec.sic_industry ? ` (${prec.sic_industry})` : ''} · ${prec.years ?? ''}`,
     `${basis}${summary}${edgarLine}`.trimEnd(),
     '',
-    `1. Call get_case_details(case_ids=[${prec.arc_id}]) to pull the complete chronological SEC filing trail and full unpooled FY/Q financial windows.`,
+    stepOne,
     `2. Explain what drove ${precLabel}'s trajectory (${prec.trajectory_and_milestones}) and which conditions transfer vs. differ for ${subject}.`,
     '3. Surface any statutory 8-K milestone risks or failure modes visible in this precedent.'
   ]

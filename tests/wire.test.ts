@@ -20,6 +20,7 @@ import {
   formatFullDate,
   formatOsc8Link,
   fullKindLabel,
+  getPrecedentCaseId,
   truncate,
   wrapFullText,
   wrapText
@@ -129,7 +130,7 @@ test('formatFinancialDelta and buildAgentPrompt preserve unpooled basis and MCP 
   assert.equal(formatFullDate('2025-12-18'), 'Dec 18, 2025');
 
   const prec: WirePrecedent = {
-    arc_id: 4242,
+    case_id: 4242,
     company: 'Rayonier Inc',
     ticker: 'RYN',
     issuer_status: 'Active',
@@ -156,8 +157,19 @@ test('formatFinancialDelta and buildAgentPrompt preserve unpooled basis and MCP 
     edgar_url: 'https://www.sec.gov/Archives/edgar/data/1/doc.htm'
   };
   const casePrompt = buildPrecedentCasePrompt(item, prec);
+  assert.ok(casePrompt.includes('case_id 4242'));
   assert.ok(casePrompt.includes('get_case_details(case_ids=[4242])'));
   assert.ok(casePrompt.includes('Rayonier Inc (RYN)'));
+
+  // Transitional compatibility: legacy feeds emitting arc_id still work, while case_id takes precedence.
+  const legacyPrec: WirePrecedent = { ...prec, case_id: undefined, arc_id: 9001 };
+  assert.equal(getPrecedentCaseId(legacyPrec), 9001);
+  assert.ok(buildPrecedentCasePrompt(item, legacyPrec).includes('get_case_details(case_ids=[9001])'));
+  assert.equal(getPrecedentCaseId({ case_id: 4242, arc_id: 9001 }), 4242);
+  const missingIdPrec: WirePrecedent = { ...prec, case_id: undefined, arc_id: undefined };
+  const missingIdPrompt = buildPrecedentCasePrompt(item, missingIdPrec);
+  assert.ok(!missingIdPrompt.includes('undefined'));
+  assert.ok(missingIdPrompt.includes('search_precedents for Rayonier Inc (RYN)'));
 
   const caseCard = buildPrecedentCaseCard(item, prec);
   assert.ok(caseCard.includes('Precedent for Nvidia Corp (NVDA)'));
