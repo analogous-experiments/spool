@@ -15,6 +15,36 @@ interface ListScreenProps {
   searchActive: boolean;
 }
 
+export const LIST_FORM_COLUMN_WIDTH = 9;
+
+export interface ListColumnWidths {
+  isCompact: boolean;
+  dateW: number;
+  tickerW: number;
+  formW: number;
+  typeW: number;
+  precColW: number;
+  fixedLeftW: number;
+  actionColW: number;
+}
+
+export function computeListColumnWidths(listWidth: number): ListColumnWidths {
+  const isCompact = listWidth < 94;
+  // Responsive column widths (clean down to 80-col terminals)
+  const dateW = isCompact ? 7 : 8;
+  const tickerW = isCompact ? 7 : 8;
+  const formW = LIST_FORM_COLUMN_WIDTH; // fits SC 13D/A (8 chars) + 1 trailing spacer col
+  const typeW = isCompact ? 13 : 17;
+  const precColW = isCompact ? 7 : 10;
+  const fixedLeftW = 2 + dateW + tickerW + formW + typeW;
+  const actionColW = Math.max(18, listWidth - fixedLeftW - precColW - 1);
+  return { isCompact, dateW, tickerW, formW, typeW, precColW, fixedLeftW, actionColW };
+}
+
+export function formatListFormCell(form: string, formW: number = LIST_FORM_COLUMN_WIDTH): string {
+  return truncate(form, formW - 1).padEnd(formW);
+}
+
 function precedentCountLabel(item: WireFeedItem): string {
   const count = item.cohort.matched_cases || item.precedents.length;
   return count > 0 ? count.toLocaleString('en-US') : '—';
@@ -32,7 +62,8 @@ export function ListScreen({
   const innerLines = Math.max(8, height - 2);
   const contentWidth = Math.max(52, width - 4);
   const listWidth = contentWidth - 2; // reserve 2 cols for right-edge scroll rail
-  const isCompact = listWidth < 94;
+  const { isCompact, dateW, tickerW, formW, typeW, precColW, fixedLeftW, actionColW } =
+    computeListColumnWidths(listWidth);
 
   const headerRows = searchActive ? 3 : 2;
   // 2 lines per filing + 1 blank breathing divider = 3 lines per slot
@@ -49,15 +80,6 @@ export function ListScreen({
   const visibleItems = items.slice(scrollStart, scrollStart + maxVisibleRows);
   const railHeight = Math.max(3, innerLines - headerRows);
   const scrollRail = buildScrollRail(items.length, maxVisibleRows, scrollStart, railHeight);
-
-  // Responsive column widths (clean down to 80-col terminals)
-  const dateW = isCompact ? 7 : 8;
-  const tickerW = isCompact ? 7 : 8;
-  const formW = isCompact ? 5 : 6;
-  const typeW = isCompact ? 13 : 17;
-  const precColW = isCompact ? 7 : 10;
-  const fixedLeftW = 2 + dateW + tickerW + formW + typeW;
-  const actionColW = Math.max(18, listWidth - fixedLeftW - precColW - 1);
 
   const panelTitle = activeFilterLabel ? activeFilterLabel.toUpperCase() : 'FILINGS';
   const posSubtitle = items.length > 0 ? `${selectedIndex + 1}/${items.length}` : '0';
@@ -113,7 +135,7 @@ export function ListScreen({
 
               const dateCol = truncate(formatCalendarDate(item.filing_date), dateW - 1).padEnd(dateW);
               const rawSym = truncate(item.ticker ?? '—', tickerW - 2);
-              const formCol = truncate(item.form, formW - 1).padEnd(formW);
+              const formCol = formatListFormCell(item.form, formW);
               const fullType = fullKindLabel(item.situation_kind, item.type_label);
               const typeCol = truncate(fullType, typeW - 1).padEnd(typeW);
               const tColor = kindColor(item.situation_kind);
