@@ -3,16 +3,23 @@ import { Box, Text } from 'ink';
 import {
   classifyMatchPredicates,
   cleanOptionalProse,
+  formatCohortScopeLabel,
   formatCompactMoney,
   formatFullDate,
   formatOsc8Link,
   formatPrecedentLinkLabel,
+  resolveCohortScope,
   wrapFullText,
   type ClassifiedPredicate
 } from '../format.js';
 import type { WireFeedItem, WireFinancialTable, WirePrecedent } from '../types.js';
-import { COLORS, issuerStatusStyle, PREDICATE_STYLES } from './colors.js';
-import { buildScrollRail, SectionRule, TitledPanel } from './primitives.js';
+import { COLORS, cohortScopeColor, issuerStatusStyle, PREDICATE_STYLES } from './colors.js';
+import {
+  buildScrollRail,
+  buildTensionCardLines,
+  SectionRule,
+  TitledPanel
+} from './primitives.js';
 
 interface PrecedentScreenProps {
   item: WireFeedItem;
@@ -162,6 +169,11 @@ export function PrecedentScreen({
   const edgarLink = p.edgar_url ? formatOsc8Link(edgarLabel, p.edgar_url) : null;
   const subjectLabel = item.ticker ? `${item.ticker} (${item.form})` : item.company;
   const predicates = classifyMatchPredicates(p.match_basis);
+  const tensionLines = buildTensionCardLines(p, contentWidth, { keyPrefix: 'prec-tc' });
+  const hasTensionTrajectory = Boolean(cleanOptionalProse(p.tension_trajectory));
+  const cohortScope = resolveCohortScope(item, p);
+  const cohortScopeLabel = formatCohortScopeLabel(cohortScope, item.cohort.cohort_scope_label);
+  const scopeColor = cohortScopeColor(cohortScope);
   const summaryClean = cleanOptionalProse(p.summary);
   const isAdverse =
     p.episode_state.includes('Wind-Down') || p.episode_state.includes('Reversed');
@@ -206,22 +218,44 @@ export function PrecedentScreen({
     }
   }
 
-  // 2. Prominent Color-Coded Structural Match Predicates (Arc-Level Mechanism / Vehicle / Catalyst)
+  // 2. Primary Dossier Block: wire_v2 Tension Card (fallback to wire_v1 predicate pills when absent)
   lines.push(<Text key="gap-top"> </Text>);
   lines.push(
     <SectionRule
       key="rule-match"
-      label={`MATCHED TO ${subjectLabel.toUpperCase()}`}
-      rightTag="STRUCTURAL PREDICATES"
-      rightColor={COLORS.cream}
+      label={
+        tensionLines.length > 0
+          ? `TENSION CARD · ${subjectLabel.toUpperCase()}`
+          : `MATCHED TO ${subjectLabel.toUpperCase()}`
+      }
+      rightTag={cohortScopeLabel}
+      rightColor={scopeColor}
       width={contentWidth}
     />
   );
-  if (predicates.length > 0) {
+  if (tensionLines.length > 0) {
+    lines.push(...tensionLines);
+    if (predicates.length > 0) {
+      const basisPrefix = 'BASIS: ';
+      const basisLine = `${basisPrefix}${predicates.map((pred) => pred.label).join(' · ')}`;
+      wrapFullText(basisLine, contentWidth).forEach((ln, idx) => {
+        lines.push(
+          idx === 0 && ln.startsWith(basisPrefix) ? (
+            <Text key={`basis-${idx}`}>
+              <Text bold color={COLORS.muted}>{basisPrefix}</Text>
+              <Text color={COLORS.secondary}>{ln.slice(basisPrefix.length)}</Text>
+            </Text>
+          ) : (
+            <Text key={`basis-${idx}`} color={COLORS.secondary}>{ln}</Text>
+          )
+        );
+      });
+    }
+  } else if (predicates.length > 0) {
     lines.push(...buildPredicatePillRows(predicates, '', contentWidth));
   }
 
-  // 3. Full Wrapped Episode Summary + Path
+  // 3. Full Wrapped Episode Summary + Path / State
   if (summaryClean) {
     const prefix = 'CASE: ';
     wrapFullText(`${prefix}${summaryClean}`, contentWidth).forEach((ln, idx) => {
@@ -239,31 +273,35 @@ export function PrecedentScreen({
   }
 
   const stateTag = `${p.episode_state}${p.situation_count ? ` · ${p.situation_count} filings` : ''}`;
-  const pathText = `PATH: ${p.trajectory_and_milestones}`;
-  if (pathText.length + stateTag.length + 3 <= contentWidth) {
-    lines.push(
-      <Box key="path-row" justifyContent="space-between" width={contentWidth}>
-        <Text>
-          <Text bold color={COLORS.muted}>PATH: </Text>
-          <Text color={isAdverse ? COLORS.coral : COLORS.text}>{p.trajectory_and_milestones}</Text>
-        </Text>
-        <Text color={COLORS.muted}>{stateTag}</Text>
-      </Box>
-    );
-  } else {
-    wrapFullText(pathText, contentWidth).forEach((ln, idx) => {
-      lines.push(
-        idx === 0 && ln.startsWith('PATH: ') ? (
-          <Text key={`path-${idx}`}>
-            <Text bold color={COLORS.muted}>PATH: </Text>
-            <Text color={isAdverse ? COLORS.coral : COLORS.text}>{ln.slice(6)}</Text>
-          </Text>
-        ) : (
-          <Text key={`path-${idx}`} color={isAdverse ? COLORS.coral : COLORS.text}>{ln}</Text>
-        )
-      );
-    });
+  if (tensionLines.length > 0 && hasTensionTrajectory) {
     lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
+  } else {
+    const pathText = `PATH: ${p.trajectory_and_milestones}`;
+    if (pathText.length + stateTag.length + 3 <= contentWidth) {
+      lines.push(
+        <Box key="path-row" justifyContent="space-between" width={contentWidth}>
+          <Text>
+            <Text bold color={COLORS.muted}>PATH: </Text>
+            <Text color={isAdverse ? COLORS.coral : COLORS.text}>{p.trajectory_and_milestones}</Text>
+          </Text>
+          <Text color={COLORS.muted}>{stateTag}</Text>
+        </Box>
+      );
+    } else {
+      wrapFullText(pathText, contentWidth).forEach((ln, idx) => {
+        lines.push(
+          idx === 0 && ln.startsWith('PATH: ') ? (
+            <Text key={`path-${idx}`}>
+              <Text bold color={COLORS.muted}>PATH: </Text>
+              <Text color={isAdverse ? COLORS.coral : COLORS.text}>{ln.slice(6)}</Text>
+            </Text>
+          ) : (
+            <Text key={`path-${idx}`} color={isAdverse ? COLORS.coral : COLORS.text}>{ln}</Text>
+          )
+        );
+      });
+      lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
+    }
   }
 
   lines.push(<Text key="gap-fin"> </Text>);
