@@ -98,3 +98,26 @@ export const STATE_VISUALS: Record<string, { short: string; color: string; glyph
   'Reversed / Unwound': { short: 'Reversed', color: COLORS.coral, glyph: '█' },
   'Wind-Down / Abandoned': { short: 'Wind-Down', color: COLORS.down, glyph: '█' }
 };
+
+export const ISSUER_STATUS_VISUALS: Record<
+  string,
+  { short: string; color: string; glyph: string }
+> = {
+  Active: { short: 'Active', color: COLORS.sage, glyph: '█' },
+  'Acquired / Delisted': { short: 'Acquired', color: COLORS.amber, glyph: '▓' },
+  'Delisted / Acquired': { short: 'Acquired', color: COLORS.amber, glyph: '▓' },
+  'Active (Post-Ch. 11)': { short: 'Post-Ch11', color: COLORS.slate, glyph: '▒' },
+  Delisted: { short: 'Delisted', color: COLORS.coral, glyph: '░' },
+  'Bankrupt / Delisted': { short: 'Bankrupt', color: COLORS.down, glyph: '▓' }
+};
+
+export function filingFormColor(form: string): string {
+  const upper = form.toUpperCase();
+  if (upper.includes('8-K')) return COLORS.coral;
+  if (upper.includes('10-K')) return COLORS.cream;
+  if (upper.includes('10-Q')) return COLORS.slate;
+  if (upper.includes('13D') || upper.includes('DEFM14A') || upper.includes('S-4')) {
+    return COLORS.rose;
+  }
+  return COLORS.muted;
+}

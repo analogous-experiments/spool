@@ -23,31 +23,25 @@ export interface ListColumnWidths {
   tickerW: number;
   formW: number;
   typeW: number;
-  precColW: number;
   fixedLeftW: number;
   actionColW: number;
 }
 
 export function computeListColumnWidths(listWidth: number): ListColumnWidths {
   const isCompact = listWidth < 94;
-  // Responsive column widths (clean down to 80-col terminals)
+  // Responsive column widths (clean down to 80-col terminals) — misleading archive counts removed
+  // so DISCLOSURE gets the full reclaimed width.
   const dateW = isCompact ? 7 : 8;
   const tickerW = isCompact ? 7 : 8;
   const formW = LIST_FORM_COLUMN_WIDTH; // fits SC 13D/A (8 chars) + 1 trailing spacer col
   const typeW = isCompact ? 13 : 17;
-  const precColW = isCompact ? 7 : 10;
   const fixedLeftW = 2 + dateW + tickerW + formW + typeW;
-  const actionColW = Math.max(18, listWidth - fixedLeftW - precColW - 1);
-  return { isCompact, dateW, tickerW, formW, typeW, precColW, fixedLeftW, actionColW };
+  const actionColW = Math.max(24, listWidth - fixedLeftW);
+  return { isCompact, dateW, tickerW, formW, typeW, fixedLeftW, actionColW };
 }
 
 export function formatListFormCell(form: string, formW: number = LIST_FORM_COLUMN_WIDTH): string {
   return truncate(form, formW - 1).padEnd(formW);
-}
-
-function precedentCountLabel(item: WireFeedItem): string {
-  const count = item.cohort.matched_cases || item.precedents.length;
-  return count > 0 ? count.toLocaleString('en-US') : '—';
 }
 
 export function ListScreen({
@@ -62,7 +56,7 @@ export function ListScreen({
   const innerLines = Math.max(8, height - 2);
   const contentWidth = Math.max(52, width - 4);
   const listWidth = contentWidth - 2; // reserve 2 cols for right-edge scroll rail
-  const { isCompact, dateW, tickerW, formW, typeW, precColW, fixedLeftW, actionColW } =
+  const { dateW, tickerW, formW, typeW, fixedLeftW, actionColW } =
     computeListColumnWidths(listWidth);
 
   const headerRows = searchActive ? 3 : 2;
@@ -108,10 +102,7 @@ export function ListScreen({
         <Text bold color={COLORS.muted}>{'TICKER'.padEnd(tickerW)}</Text>
         <Text bold color={COLORS.muted}>{'FORM'.padEnd(formW)}</Text>
         <Text bold color={COLORS.muted}>{'TYPE'.padEnd(typeW)}</Text>
-        <Text bold color={COLORS.muted}>{'DISCLOSURE'.padEnd(actionColW + 1)}</Text>
-        <Text bold color={COLORS.muted}>
-          {(isCompact ? 'CASES' : 'PRECEDENTS').padStart(precColW)}
-        </Text>
+        <Text bold color={COLORS.muted}>{'DISCLOSURE'.padEnd(actionColW)}</Text>
       </Box>
       <Box flexShrink={0}>
         <Text color={COLORS.rule}>{'─'.repeat(contentWidth)}</Text>
@@ -140,7 +131,6 @@ export function ListScreen({
               const typeCol = truncate(fullType, typeW - 1).padEnd(typeW);
               const tColor = kindColor(item.situation_kind);
               const actionLines = wrapText(item.action, actionColW, 2);
-              const precText = precedentCountLabel(item).padStart(precColW);
 
               return (
                 <Box key={item.id} flexDirection="column" flexShrink={0}>
@@ -169,10 +159,7 @@ export function ListScreen({
                     <Text backgroundColor={rowBg} color={COLORS.slate}>{formCol}</Text>
                     <Text backgroundColor={rowBg} color={tColor} bold={isSelected}>{typeCol}</Text>
                     <Text backgroundColor={rowBg} color={isSelected ? COLORS.text : COLORS.secondary}>
-                      {(actionLines[0] ?? '').padEnd(actionColW + 1)}
-                    </Text>
-                    <Text backgroundColor={rowBg} color={isSelected ? COLORS.slate : COLORS.muted}>
-                      {precText}
+                      {(actionLines[0] ?? '').padEnd(actionColW)}
                     </Text>
                   </Box>
 
@@ -183,7 +170,7 @@ export function ListScreen({
                     </Text>
                     <Text backgroundColor={rowBg}>{' '.repeat(fixedLeftW - 1)}</Text>
                     <Text backgroundColor={rowBg} color={isSelected ? COLORS.text : COLORS.muted}>
-                      {(actionLines[1] ?? '').padEnd(actionColW + 1 + precColW)}
+                      {(actionLines[1] ?? '').padEnd(actionColW)}
                     </Text>
                   </Box>
 

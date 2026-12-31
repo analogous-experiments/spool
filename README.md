@@ -10,11 +10,11 @@ Spool is an open-source TUI for SEC filings paired with historical precedents. I
 
 ## What Spool Does
 
-- **Filters recent public-tech SEC filings:** Surfaces substantive 8-K and periodic disclosures while stripping routine noise (Form 4s, comp-committee boilerplate, OTC PR wrappers).
-- **Matches every filing to historical precedents:** Pairs each filing with comparable corporate episodes across industries, clearly distinguishing `ALL MATCHED` counts from `RANKED SAMPLE` snapshots alongside outside-industry vs direct-peer splits and active, acquired, delisted, or bankrupt statuses.
-- **Breaks down each case in plain English:** Filing and precedent dossiers lead with structured `CONSTRAINT / MOVE / TRADEOFF / TRAJECTORY` rows (cleanly omitting any missing slot) so you can scan the economic story before reading the full filing prose.
-- **Drills into every precedent case:** Press `Enter` on any filing to read its breakdown, cohort, and precedents, then select any of the top 4 precedents (`j`/`k` or `1`–`4`) and press `Enter` again to inspect its chronological SEC filing timeline (with direct EDGAR links) and separated `FY` / `Standalone Q` financial table (`Pre → During → Post`).
-- **Pipes straight into scripts, Slack, or AI research:** Open filings on SEC EDGAR (`o` or clickable terminal links), copy a shareable Markdown precedent card (`s`), pipe JSON/Markdown via CLI flags, or copy a pre-filled Slinky MCP prompt (`c`) for Claude, ChatGPT, or Cursor to inspect the full cohort beyond Spool's top 4 precedents.
+- **Filters recent public-tech SEC filings:** Surfaces substantive 8-K and periodic disclosures while stripping routine noise (Form 4s, comp-committee boilerplate, OTC PR wrappers) with a wide, uncluttered disclosure list.
+- **Shows real archive status distribution separately from ranked matches:** When the API supplies full-bucket `companies.issuer_status` counts, filing dossiers draw a calibrated `0%–100%` bar-matched ruler (`Active`, `Post-Ch11`, `Acquired`, `Delisted`, `Bankrupt`) for the broad archive category — never pretending the top ranked matches are a statistical base rate.
+- **Breaks down each case in plain English:** Filing and precedent dossiers lead with structured `CONSTRAINT / MOVE / TRADEOFF / TRAJECTORY` rows (cleanly omitting any missing slot) plus a neutral, company-wide multi-metric window table (`Rev`, `OI`, `FCF`) above the ranked precedents.
+- **Drills into every precedent case:** Press `Enter` on any filing to read its breakdown and closest precedents, then select any of the top 4 (`j`/`k` or `1`–`4`) and press `Enter` again to inspect its proportional filing timeline strip, form-colored disclosure trail (with direct EDGAR links), and neutral `FY` / `Standalone Q` financial table (`Revenue`, `Op. Income`, `Op. Margin`, `FCF`, `Cash`, `Debt`).
+- **Pipes straight into scripts, Slack, or AI research:** Open filings on SEC EDGAR (`o` or clickable terminal links), copy a shareable Markdown precedent card (`s`), pipe JSON/Markdown via CLI flags, or copy a pre-filled Slinky MCP prompt (`c`) for Claude, ChatGPT, or Cursor to inspect full archive cohorts beyond Spool's top 4 precedents.
 
 ## Install & Run
 
