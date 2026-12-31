@@ -283,7 +283,7 @@ export function DetailScreen({
       );
 
       const precTensionLines = buildTensionCardLines(p, contentWidth, {
-        keyPrefix: `p-${p.arc_id}-tc`,
+        keyPrefix: `p-${precKey}-tc`,
         indent: '   ',
         rowBg,
         rail,
