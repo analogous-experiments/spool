@@ -46,15 +46,35 @@ export async function exchangeWireAuthCode(
   return (await res.json()) as WireExchangeResponse;
 }
 
+export const WIRE_FEED_TIMEOUT_MS = 65_000;
+
+function resolveFeedTimeoutMs(overrideMs?: number): number {
+  if (typeof overrideMs === 'number' && Number.isFinite(overrideMs) && overrideMs > 0) {
+    return Math.round(overrideMs);
+  }
+  const envRaw = Number(process.env.SPOOL_FEED_TIMEOUT_MS);
+  if (Number.isFinite(envRaw) && envRaw >= 5_000) {
+    return Math.round(envRaw);
+  }
+  return WIRE_FEED_TIMEOUT_MS;
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = 'name' in err ? String((err as { name?: unknown }).name) : '';
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
 export type FeedFetchResult =
   | { notModified: true; etag: string | null }
   | { notModified: false; etag: string | null; payload: WireFeedPayload };
 
 export async function fetchWireFeed(
   token: string | null,
-  options: { etag?: string | null; apiBaseUrl?: string } = {}
+  options: { etag?: string | null; apiBaseUrl?: string; timeoutMs?: number } = {}
 ): Promise<FeedFetchResult> {
   const apiBaseUrl = options.apiBaseUrl ?? getApiBaseUrl();
+  const timeoutMs = resolveFeedTimeoutMs(options.timeoutMs);
   const headers: Record<string, string> = {
     Accept: 'application/json'
   };
@@ -65,11 +85,24 @@ export async function fetchWireFeed(
     headers['If-None-Match'] = options.etag;
   }
 
-  const res = await fetch(`${apiBaseUrl}/v1/wire/feed`, {
-    method: 'GET',
-    headers,
-    signal: AbortSignal.timeout(30000)
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBaseUrl}/v1/wire/feed`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (err: unknown) {
+    if (isTimeoutError(err)) {
+      const secs = Math.max(1, Math.round(timeoutMs / 1000));
+      throw new WireApiError(
+        408,
+        'timeout',
+        `Feed refresh timed out after ${secs}s (server cache warming) — press r to retry.`
+      );
+    }
+    throw err;
+  }
   if (res.status === 304) {
     return { notModified: true, etag: res.headers.get('etag') ?? options.etag ?? null };
   }
