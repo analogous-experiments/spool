@@ -25,6 +25,11 @@ import {
   wrapText
 } from '../src/format.js';
 import type { WireFeedItem, WirePrecedent } from '../src/types.js';
+import {
+  computeListColumnWidths,
+  formatListFormCell,
+  LIST_FORM_COLUMN_WIDTH
+} from '../src/ui/ListScreen.js';
 
 test('normalizeBaseUrl allows HTTPS and loopback HTTP only', () => {
   assert.equal(normalizeBaseUrl('https://mcp.slinky.so/', 'https://mcp.slinky.so'), 'https://mcp.slinky.so');
@@ -211,5 +216,25 @@ test('credential store round-trips and rejects malformed tokens', () => {
     assert.equal(loadCredentials(credPath), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ListScreen form column renders SC 13D/A, DEFM14A, and S-4 without truncation across terminal widths', () => {
+  assert.equal(LIST_FORM_COLUMN_WIDTH, 9);
+  for (const terminalWidth of [70, 80, 120]) {
+    const contentWidth = Math.max(52, terminalWidth - 4);
+    const listWidth = contentWidth - 2;
+    const cols = computeListColumnWidths(listWidth);
+    assert.equal(cols.formW, 9);
+    assert.equal(cols.fixedLeftW + cols.actionColW + 1 + cols.precColW, listWidth);
+    assert.ok(cols.actionColW >= 18);
+
+    for (const form of ['SC 13D/A', 'SC 13D', 'DEFM14A', 'S-4/A', 'S-4', '10-K', '10-Q', '8-K']) {
+      const cell = formatListFormCell(form, cols.formW);
+      assert.equal(cell.length, cols.formW);
+      assert.equal(cell.trimEnd(), form);
+      assert.equal(cell.includes('…'), false);
+      assert.ok(cell.endsWith(' '));
+    }
   }
 });
