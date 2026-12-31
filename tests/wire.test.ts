@@ -7,6 +7,7 @@ import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { render } from 'ink';
 import React from 'react';
+import { fetchWireFeed, WIRE_FEED_TIMEOUT_MS, WireApiError } from '../src/api.js';
 import { buildLoginUrl, generatePkcePair, safeEqualStrings } from '../src/auth.js';
 import { clearCredentials, loadCredentials, normalizeBaseUrl, saveCredentials } from '../src/config.js';
 import {
@@ -601,4 +602,29 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
   assert.ok(precV1.includes('FULL COHORT'));
   assert.ok(precV1.includes('Organic Restructuring'));
   assert.ok(precV1.includes('PATH: Defensive -> Reversal'));
+});
+
+test('fetchWireFeed timeout accommodates cold cache rebuilds and formats timeout errors cleanly', async () => {
+  assert.ok(WIRE_FEED_TIMEOUT_MS >= 60_000, `Expected WIRE_FEED_TIMEOUT_MS >= 60000, got ${WIRE_FEED_TIMEOUT_MS}`);
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => {
+      const err = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      throw err;
+    }) as typeof fetch;
+
+    await assert.rejects(
+      () => fetchWireFeed(null, { apiBaseUrl: 'https://mcp.slinky.so', timeoutMs: 65_000 }),
+      (err: unknown) => {
+        assert.ok(err instanceof WireApiError);
+        assert.equal(err.code, 'timeout');
+        assert.ok(err.message.includes('65s'));
+        assert.ok(err.message.toLowerCase().includes('retry'));
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
