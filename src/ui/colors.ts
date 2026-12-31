@@ -1,3 +1,5 @@
+import type { TensionSlotKey } from '../types.js';
+
 // Slinky "Midtown Modernism, 1984" TrueColor terminal design system
 export const COLORS = {
   // Text hierarchy
@@ -65,6 +67,27 @@ export const PREDICATE_STYLES: Record<
   type: { roleLabel: 'TYPE', fg: COLORS.cream, bg: '#382C1E' },
   objective: { roleLabel: 'OBJECTIVE', fg: COLORS.amber, bg: '#38291D' }
 };
+
+export const TENSION_SLOT_STYLES: Record<
+  TensionSlotKey,
+  { label: string; fg: string; bg: string; bodyColor: string }
+> = {
+  bind: { label: 'BIND', fg: COLORS.coral, bg: '#3E2224', bodyColor: COLORS.text },
+  lever: { label: 'LEVER', fg: COLORS.sage, bg: '#223326', bodyColor: COLORS.text },
+  tradeoff: { label: 'TRADEOFF', fg: COLORS.amber, bg: '#38291D', bodyColor: COLORS.secondary },
+  trajectory: { label: 'TRAJECTORY', fg: COLORS.slate, bg: '#1F2F3B', bodyColor: COLORS.secondary }
+};
+
+export const COHORT_SCOPE_COLORS: Record<string, string> = {
+  full_cohort: COLORS.sage,
+  matched_sample: COLORS.cream,
+  retrieved_sample: COLORS.cream
+};
+
+export function cohortScopeColor(scope: string | null | undefined): string {
+  if (!scope) return COLORS.muted;
+  return COHORT_SCOPE_COLORS[scope.trim().toLowerCase()] ?? COLORS.muted;
+}
 
 export const STATE_VISUALS: Record<string, { short: string; color: string; glyph: string }> = {
   'Active (<12m)': { short: 'Active', color: COLORS.sage, glyph: '█' },

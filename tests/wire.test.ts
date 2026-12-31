@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
+import { render } from 'ink';
+import React from 'react';
 import { buildLoginUrl, generatePkcePair, safeEqualStrings } from '../src/auth.js';
 import { clearCredentials, loadCredentials, normalizeBaseUrl, saveCredentials } from '../src/config.js';
 import {
@@ -13,23 +16,80 @@ import {
   buildPrecedentCasePrompt,
   classifyMatchPredicates,
   cleanOptionalProse,
+  extractTensionCardRows,
   formatCalendarDate,
+  formatCohortScopeLabel,
   formatFeedMarkdown,
   formatFilingLinkLabel,
   formatFinancialDelta,
   formatFullDate,
   formatOsc8Link,
+  formatTensionCardText,
   fullKindLabel,
+  hasTensionCard,
+  resolveCohortScope,
   truncate,
   wrapFullText,
   wrapText
 } from '../src/format.js';
 import type { WireFeedItem, WirePrecedent } from '../src/types.js';
+import { COLORS, cohortScopeColor, TENSION_SLOT_STYLES } from '../src/ui/colors.js';
+import { DetailScreen } from '../src/ui/DetailScreen.js';
 import {
   computeListColumnWidths,
   formatListFormCell,
   LIST_FORM_COLUMN_WIDTH
 } from '../src/ui/ListScreen.js';
+import { PrecedentScreen } from '../src/ui/PrecedentScreen.js';
+
+function stripAnsi(input: string): string {
+  return input
+    .replace(/\x1b\]8;;[^\x07]*\x07/g, '')
+    .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+}
+
+async function renderInkFrame(
+  element: React.ReactElement,
+  columns: number = 100,
+  rows: number = 44
+): Promise<string> {
+  const chunks: string[] = [];
+  const stdout = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(chunk.toString('utf8'));
+      callback();
+    }
+  }) as Writable & { columns: number; rows: number; isTTY: boolean };
+  stdout.columns = columns;
+  stdout.rows = rows;
+  stdout.isTTY = false;
+
+  const stdin = new PassThrough() as PassThrough & {
+    isTTY: boolean;
+    setRawMode: (mode: boolean) => void;
+    ref: () => void;
+    unref: () => void;
+  };
+  stdin.isTTY = false;
+  stdin.setRawMode = () => {};
+  stdin.ref = () => {};
+  stdin.unref = () => {};
+
+  const instance = render(element, {
+    stdout: stdout as unknown as NodeJS.WriteStream,
+    stdin: stdin as unknown as NodeJS.ReadStream,
+    patchConsole: false,
+    debug: true,
+    exitOnCtrlC: false
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return stripAnsi(chunks.join(''));
+  } finally {
+    instance.unmount();
+    stdin.end();
+  }
+}
 
 test('normalizeBaseUrl allows HTTPS and loopback HTTP only', () => {
   assert.equal(normalizeBaseUrl('https://mcp.slinky.so/', 'https://mcp.slinky.so'), 'https://mcp.slinky.so');
@@ -237,4 +297,296 @@ test('ListScreen form column renders SC 13D/A, DEFM14A, and S-4 without truncati
       assert.ok(cell.endsWith(' '));
     }
   }
+});
+
+function makeWireV2Fixture(overrides: Partial<WireFeedItem> = {}): {
+  item: WireFeedItem;
+  precedent: WirePrecedent;
+} {
+  const precedent: WirePrecedent = {
+    arc_id: 9001,
+    wire_schema_version: 'wire_v2',
+    company: 'Heartland Freight Corp',
+    ticker: 'HLFC',
+    issuer_status: 'Active',
+    sic_industry: 'Trucking & Courier Services',
+    domain: 'Outside-Industry',
+    years: '2024–2026',
+    tension_bind: 'Fixed fleet lease overhang amid freight spot-rate downturn.',
+    tension_lever: 'Sale-leaseback refinancing paired with regional hub consolidation.',
+    tension_tradeoff: 'Higher recurring lease expense traded for immediate debt covenant headroom.',
+    tension_trajectory: 'Stabilized liquidity through Q4 2025 before modest margin recovery.',
+    has_tension_bind: true,
+    has_tension_tradeoff: true,
+    cohort_scope: 'matched_sample',
+    summary: 'Legacy summary fallback text.',
+    match_basis: ['Organic Restructuring', 'Capital Markets Transaction', 'Cost Pressure'],
+    situation_count: 4,
+    episode_state: 'Active (<12m)',
+    trajectory_and_milestones: 'Defensive -> Stabilization',
+    financial_delta: null,
+    timeline: [],
+    edgar_url: 'https://www.sec.gov/Archives/edgar/data/9001/doc.htm'
+  };
+
+  const item: WireFeedItem = {
+    id: 'wire-v2-1',
+    wire_schema_version: 'wire_v2',
+    filing_date: '2026-12-28',
+    ticker: 'ACME',
+    company: 'Acme Industrial Inc',
+    form: '8-K',
+    eight_k_items: ['1.01', '2.03'],
+    situation_kind: 'capital_markets',
+    type_label: 'Capital Markets',
+    strategic_intent: 'Balance Sheet Resilience',
+    action: 'Closed $450M senior secured refinancing facility.',
+    motivation: 'Address 2027 maturity wall.',
+    expected_outcome: 'Lower near-term default risk.',
+    sec_url: 'https://www.sec.gov/Archives/edgar/data/1234/acme.htm',
+    accession_number: '0001234-26-000012',
+    pulse: '24 x-ind',
+    tension_bind: 'Near-term 2027 debt maturity wall under tighter EBITDA covenants.',
+    tension_lever: 'Extended term loan and pledged core plant collateral.',
+    tension_tradeoff: '225 bps higher coupon and tighter capital expenditure cap.',
+    tension_trajectory: 'Runway extended 36 months with quarterly deleveraging milestones.',
+    has_tension_bind: true,
+    has_tension_tradeoff: true,
+    cohort_scope: 'matched_sample',
+    cohort: {
+      cohort_scope: 'matched_sample',
+      cohort_scope_label: 'MATCHED SAMPLE',
+      matched_cases: 24,
+      sampled_cases: 12,
+      domain_counts: { outside_industry: 18, direct_peer: 6, unknown: 0 },
+      episode_state_counts: { 'Active (<12m)': 14, 'Wind-Down / Abandoned': 10 }
+    },
+    precedents: [precedent],
+    ...overrides
+  };
+  return { item, precedent };
+}
+
+test('wire_v2 Tension Card helpers handle full, partial, placeholder, and empty cards cleanly', () => {
+  const { item } = makeWireV2Fixture();
+  assert.equal(hasTensionCard(item), true);
+  assert.deepEqual(
+    extractTensionCardRows(item).map((r) => r.label),
+    ['BIND', 'LEVER', 'TRADEOFF', 'TRAJECTORY']
+  );
+
+  const fullLines = formatTensionCardText(item, 68);
+  const fullJoined = fullLines.join('\n');
+  assert.ok(fullJoined.includes('BIND'));
+  assert.ok(fullJoined.includes('LEVER'));
+  assert.ok(fullJoined.includes('TRADEOFF'));
+  assert.ok(fullJoined.includes('TRAJECTORY'));
+  assert.ok(fullJoined.includes('Near-term 2027 debt maturity wall'));
+
+  // Distinct palette tokens for all 4 slots
+  const bgs = new Set(Object.values(TENSION_SLOT_STYLES).map((s) => s.bg));
+  assert.equal(bgs.size, 4);
+
+  // Partial Tension Card: null & placeholder strings omitted cleanly
+  const partial = {
+    wire_schema_version: 'wire_v2',
+    tension_bind: null,
+    tension_lever: 'Amended credit facility maturity by 12 months.',
+    tension_tradeoff: 'None',
+    tension_trajectory: 'Active (<12m)',
+    has_tension_bind: false,
+    has_tension_tradeoff: false
+  };
+  assert.equal(hasTensionCard(partial), true);
+  const partialRows = extractTensionCardRows(partial);
+  assert.deepEqual(
+    partialRows.map((r) => r.label),
+    ['LEVER', 'TRAJECTORY']
+  );
+  const partialJoined = formatTensionCardText(partial, 72).join('\n');
+  assert.equal(partialJoined.includes('BIND'), false);
+  assert.equal(partialJoined.includes('TRADEOFF'), false);
+  assert.equal(/\b(null|none|n\/a)\b/i.test(partialJoined), false);
+
+  // All slots null/placeholder -> empty array for graceful wire_v1 fallback
+  const empty = {
+    tension_bind: null,
+    tension_lever: '   ',
+    tension_tradeoff: 'N/A',
+    tension_trajectory: 'null'
+  };
+  assert.equal(hasTensionCard(empty), false);
+  assert.deepEqual(extractTensionCardRows(empty), []);
+  assert.deepEqual(formatTensionCardText(empty, 72), []);
+});
+
+test('cohort_scope formatting and colors honestly label FULL COHORT vs MATCHED SAMPLE', () => {
+  assert.equal(formatCohortScopeLabel('full_cohort'), 'FULL COHORT');
+  assert.equal(formatCohortScopeLabel('matched_sample'), 'MATCHED SAMPLE');
+  assert.equal(formatCohortScopeLabel('retrieved_sample'), 'MATCHED SAMPLE');
+  // Unknown / unrecognized scope must NEVER misrepresent itself as FULL COHORT
+  assert.equal(formatCohortScopeLabel('partial_window', 'FULL COHORT'), 'COHORT SAMPLE');
+  assert.equal(formatCohortScopeLabel(undefined, undefined), 'COHORT SAMPLE');
+  assert.equal(formatCohortScopeLabel(undefined, 'MATCHED SAMPLE'), 'MATCHED SAMPLE');
+
+  assert.equal(cohortScopeColor('full_cohort'), COLORS.sage);
+  assert.equal(cohortScopeColor('matched_sample'), COLORS.cream);
+  assert.equal(cohortScopeColor('retrieved_sample'), COLORS.cream);
+  assert.equal(cohortScopeColor('partial_window'), COLORS.muted);
+
+  const { item, precedent } = makeWireV2Fixture({ cohort_scope: 'full_cohort' });
+  assert.equal(resolveCohortScope(item), 'full_cohort');
+  assert.equal(resolveCohortScope(item, precedent), 'matched_sample');
+  assert.equal(resolveCohortScope(item, { ...precedent, cohort_scope: undefined }), 'full_cohort');
+});
+
+test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null slots, and fall back for wire_v1', async () => {
+  // 1. wire_v2 full 4-slot Tension Card + MATCHED SAMPLE
+  const fullV2 = makeWireV2Fixture();
+  const detailV2 = await renderInkFrame(
+    React.createElement(DetailScreen, {
+      item: fullV2.item,
+      index: 0,
+      total: 1,
+      selectedPrecedentIndex: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.ok(detailV2.includes('TENSION CARD'));
+  assert.ok(detailV2.includes('MATCHED SAMPLE'));
+  assert.ok(detailV2.includes('BIND'));
+  assert.ok(detailV2.includes('LEVER'));
+  assert.ok(detailV2.includes('TRADEOFF'));
+  assert.ok(detailV2.includes('TRAJECTORY'));
+  assert.ok(detailV2.includes('BASIS:'));
+  assert.equal(detailV2.includes('MATCHED ON:'), false);
+  assert.equal(/\b(null|none|n\/a)\b/i.test(detailV2), false);
+
+  const precV2 = await renderInkFrame(
+    React.createElement(PrecedentScreen, {
+      item: fullV2.item,
+      precedent: fullV2.precedent,
+      precedentIndex: 0,
+      precedentTotal: 1,
+      scrollOffset: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.ok(precV2.includes('TENSION CARD'));
+  assert.ok(precV2.includes('MATCHED SAMPLE'));
+  assert.ok(precV2.includes('Fixed fleet lease overhang'));
+  assert.ok(precV2.includes('Sale-leaseback refinancing'));
+  assert.ok(precV2.includes('Higher recurring lease expense'));
+  assert.ok(precV2.includes('Stabilized liquidity'));
+  assert.equal(precV2.includes('STRUCTURAL PREDICATES'), false);
+  assert.equal(/\b(null|none|n\/a)\b/i.test(precV2), false);
+
+  // 2. Partial Tension Card (sparse microcap with tension_bind: null, tension_tradeoff: null)
+  const partialPrec: WirePrecedent = {
+    ...fullV2.precedent,
+    tension_bind: null,
+    tension_lever: 'Routine shelf registration renewal filed.',
+    tension_tradeoff: null,
+    tension_trajectory: 'No financing draw announced.',
+    has_tension_bind: false,
+    has_tension_tradeoff: false,
+    cohort_scope: 'full_cohort'
+  };
+  const precPartial = await renderInkFrame(
+    React.createElement(PrecedentScreen, {
+      item: fullV2.item,
+      precedent: partialPrec,
+      precedentIndex: 0,
+      precedentTotal: 1,
+      scrollOffset: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.ok(precPartial.includes('FULL COHORT'));
+  assert.ok(precPartial.includes('LEVER'));
+  assert.ok(precPartial.includes('TRAJECTORY'));
+  assert.equal(precPartial.includes('BIND'), false);
+  assert.equal(precPartial.includes('TRADEOFF'), false);
+  assert.equal(/\b(null|none|n\/a)\b/i.test(precPartial), false);
+
+  // 3. wire_v1 fallback when no tension_* fields exist
+  const v1Prec: WirePrecedent = {
+    arc_id: 777,
+    company: 'Legacy Peer Inc',
+    ticker: 'LGY',
+    issuer_status: 'Delisted',
+    sic_industry: 'Industrial Machinery',
+    domain: 'Direct Peer',
+    years: '2021–2023',
+    summary: 'Legacy refinancing cycle followed by restructuring.',
+    match_basis: ['Organic Restructuring', 'M And A Transaction'],
+    situation_count: 2,
+    episode_state: 'Wind-Down / Abandoned',
+    trajectory_and_milestones: 'Defensive -> Reversal',
+    financial_delta: null,
+    timeline: [],
+    edgar_url: null
+  };
+  const v1Item: WireFeedItem = {
+    id: 'wire-v1-1',
+    filing_date: '2026-12-20',
+    ticker: 'OLD',
+    company: 'Old Co',
+    form: '10-Q',
+    eight_k_items: [],
+    situation_kind: 'operational_event',
+    type_label: 'Operations',
+    strategic_intent: null,
+    action: 'Reported covenant waiver amendment.',
+    motivation: null,
+    expected_outcome: null,
+    sec_url: null,
+    accession_number: null,
+    pulse: '8 peer',
+    cohort: {
+      cohort_scope: 'full_cohort',
+      cohort_scope_label: 'FULL COHORT',
+      matched_cases: 8,
+      domain_counts: { outside_industry: 2, direct_peer: 6, unknown: 0 },
+      episode_state_counts: { 'Wind-Down / Abandoned': 8 }
+    },
+    precedents: [v1Prec]
+  };
+
+  const detailV1 = await renderInkFrame(
+    React.createElement(DetailScreen, {
+      item: v1Item,
+      index: 0,
+      total: 1,
+      selectedPrecedentIndex: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.equal(detailV1.includes('TENSION CARD'), false);
+  assert.ok(detailV1.includes('FULL COHORT'));
+  assert.ok(detailV1.includes('MATCHED ON:'));
+  assert.ok(detailV1.includes('MECHANISM'));
+  assert.ok(detailV1.includes('Organic Restructuring'));
+  assert.ok(detailV1.includes('Legacy refinancing cycle followed by restructuring.'));
+
+  const precV1 = await renderInkFrame(
+    React.createElement(PrecedentScreen, {
+      item: v1Item,
+      precedent: v1Prec,
+      precedentIndex: 0,
+      precedentTotal: 1,
+      scrollOffset: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.equal(precV1.includes('TENSION CARD'), false);
+  assert.ok(precV1.includes('MATCHED TO OLD (10-Q)'));
+  assert.ok(precV1.includes('FULL COHORT'));
+  assert.ok(precV1.includes('Organic Restructuring'));
+  assert.ok(precV1.includes('PATH: Defensive -> Reversal'));
 });

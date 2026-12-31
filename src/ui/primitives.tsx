@@ -1,8 +1,14 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { formatCompactMoney, truncate, wrapText } from '../format.js';
-import type { WireCohortSummary, WireFinancialDelta } from '../types.js';
-import { COLORS, STATE_VISUALS } from './colors.js';
+import {
+  extractTensionCardRows,
+  formatCompactMoney,
+  truncate,
+  wrapFullText,
+  wrapText
+} from '../format.js';
+import type { WireCohortSummary, WireFinancialDelta, WireTensionCardFields } from '../types.js';
+import { COLORS, STATE_VISUALS, TENSION_SLOT_STYLES } from './colors.js';
 
 interface TitledPanelProps {
   title: string;
@@ -293,6 +299,67 @@ export function DeltaReadout({ delta, width }: { delta: WireFinancialDelta; widt
       {showOi && oiText ? <Text color={COLORS.muted}>{oiText}</Text> : null}
     </Text>
   );
+}
+
+/**
+ * Render populated `BIND / LEVER / TRADEOFF / TRAJECTORY` Tension Card rows as exact 1-line Ink nodes.
+ * Returns an empty array when all 4 slots are null/empty so callers can fall back to `wire_v1`.
+ */
+export function buildTensionCardLines(
+  source: WireTensionCardFields | null | undefined,
+  width: number,
+  options: {
+    keyPrefix: string;
+    indent?: string;
+    rowBg?: string;
+    rail?: string;
+    railColor?: string;
+  }
+): React.ReactNode[] {
+  const rows = extractTensionCardRows(source);
+  if (rows.length === 0) return [];
+
+  const labelW = Math.max(...rows.map((r) => r.label.length));
+  const gutter = '  ';
+  const rail = options.rail ?? '';
+  const indent = options.indent ?? '';
+  const leadW = rail.length + indent.length;
+  const badgeW = labelW + 2;
+  const prefixW = badgeW + gutter.length;
+  const valueW = Math.max(12, width - leadW - prefixW);
+  const out: React.ReactNode[] = [];
+
+  for (const row of rows) {
+    const st = TENSION_SLOT_STYLES[row.slot];
+    const wrapped = wrapFullText(row.text, valueW);
+    wrapped.forEach((line, idx) => {
+      out.push(
+        <Text key={`${options.keyPrefix}-${row.slot}-${idx}`} backgroundColor={options.rowBg}>
+          {rail ? (
+            <Text backgroundColor={options.rowBg} color={options.railColor ?? COLORS.dim}>
+              {rail}
+            </Text>
+          ) : null}
+          {indent ? <Text backgroundColor={options.rowBg}>{indent}</Text> : null}
+          {idx === 0 ? (
+            <>
+              <Text backgroundColor={st.bg} color={st.fg} bold>
+                {` ${row.label.padEnd(labelW)} `}
+              </Text>
+              <Text backgroundColor={options.rowBg}>{gutter}</Text>
+            </>
+          ) : (
+            <Text backgroundColor={options.rowBg}>{' '.repeat(prefixW)}</Text>
+          )}
+          <Text backgroundColor={options.rowBg} color={st.bodyColor}>
+            {line}
+          </Text>
+        </Text>
+      );
+    });
+  }
+
+  return out;
 }
 
 /** Compute vertical scrollbar glyph array (`┃` thumb on `│` track). */
