@@ -26,11 +26,12 @@ import {
   PREDICATE_STYLES
 } from './colors.js';
 import {
+  buildIssuerStatusRulerLines,
+  buildPrecedentWindowTableLines,
   buildScrollRail,
   buildTensionCardLines,
   CohortBar,
   DeltaReadout,
-  DomainBar,
   SectionRule,
   TitledPanel
 } from './primitives.js';
@@ -210,36 +211,71 @@ export function DetailScreen({
     lines.push(<Text key="gap-1"> </Text>);
   }
 
-  // 3. Structural Cohort & honest scope header (no v3 predicate BASIS leakage on semantic matches)
-  lines.push(
-    <SectionRule
-      key="rule-cohort"
-      label="COHORT"
-      rightTag={cohortScopeLabel}
-      rightColor={scopeColor}
-      width={contentWidth}
-    />
-  );
-  if (itemTensionLines.length === 0 && sharedPreds.length > 0) {
-    lines.push(...buildPredicateLines(sharedPreds, 'MATCHED ON: ', contentWidth));
-  }
-  // CohortBar renders 2 rows; push as 2 exact-height placeholders via wrapper awareness
-  const cohortBarStart = lines.length;
-  lines.push(<CohortBar key="cohort-bar-row" counts={item.cohort.episode_state_counts} width={contentWidth} />);
-  // Account for CohortBar taking 2 lines in terminal layout by tracking visual height precisely below
-  lines.push(<DomainBar key="domain-bar" cohort={item.cohort} width={contentWidth} />);
-  lines.push(<Text key="gap-2"> </Text>);
+  // 3. Full-bucket archive category ruler (companies.issuer_status ONLY — never drawn over 12 reranked matches).
+  const archiveBucket = item.archive_bucket;
+  const archiveRulerLines =
+    archiveBucket && archiveBucket.total_arcs > 0
+      ? buildIssuerStatusRulerLines(archiveBucket.issuer_status_counts, contentWidth, 'arch-isr')
+      : [];
+  const legacyFullCohort =
+    itemTensionLines.length === 0 &&
+    resolveCohortScope(item) === 'full_cohort' &&
+    archiveRulerLines.length === 0;
+  let cohortBarStart = -1;
 
-  // 4. Interactive Precedents Section
+  if (archiveRulerLines.length > 0 && archiveBucket) {
+    lines.push(
+      <SectionRule
+        key="rule-archive"
+        label={`ARCHIVE CATEGORY · ${archiveBucket.basis_label.toUpperCase()}`}
+        rightTag={`${archiveBucket.total_arcs.toLocaleString('en-US')} CASES`}
+        rightColor={COLORS.cream}
+        width={contentWidth}
+      />
+    );
+    lines.push(...archiveRulerLines);
+    lines.push(<Text key="gap-2"> </Text>);
+  } else if (legacyFullCohort) {
+    lines.push(
+      <SectionRule
+        key="rule-cohort"
+        label="ARCHIVE CATEGORY"
+        rightTag={cohortScopeLabel}
+        rightColor={scopeColor}
+        width={contentWidth}
+      />
+    );
+    if (sharedPreds.length > 0) {
+      lines.push(...buildPredicateLines(sharedPreds, 'MATCHED ON: ', contentWidth));
+    }
+    cohortBarStart = lines.length;
+    lines.push(<CohortBar key="cohort-bar-row" counts={item.cohort.episode_state_counts} width={contentWidth} />);
+    lines.push(<Text key="gap-2"> </Text>);
+  }
+
+  // 4. Neutral multi-metric window context table + interactive closest precedents
   lines.push(
     <SectionRule
       key="rule-precs"
-      label="HISTORICAL PRECEDENTS"
+      label="CLOSEST PRECEDENTS"
       rightTag={isCompact ? 'ENTER TO OPEN' : 'j/k SELECT · ENTER TO INSPECT'}
       rightColor={COLORS.coral}
       width={contentWidth}
     />
   );
+
+  if (precs.length > 0) {
+    const tableLines = buildPrecedentWindowTableLines(
+      precs,
+      selectedPrecedentIndex,
+      contentWidth,
+      'prec-win-tbl'
+    );
+    if (tableLines.length > 0) {
+      lines.push(...tableLines);
+      lines.push(<Text key="gap-precs-tbl"> </Text>);
+    }
+  }
 
   const precRowRanges: Array<{ start: number; end: number }> = [];
   if (precs.length === 0) {
@@ -403,7 +439,7 @@ export function DetailScreen({
     }
   }
 
-  // Exact visual row count accounting for CohortBar occupying 2 rows
+  // Exact visual row count accounting for legacy CohortBar occupying 2 rows when rendered
   const rowHeightOf = (idx: number) => (idx === cohortBarStart ? 2 : 1);
   const prefixVisualY: number[] = [];
   let totalVisualLines = 0;

@@ -42,6 +42,12 @@ import {
   formatListFormCell,
   LIST_FORM_COLUMN_WIDTH
 } from '../src/ui/ListScreen.js';
+import {
+  buildIssuerStatusRulerLines,
+  buildNeutralSpark,
+  buildPrecedentWindowTableLines,
+  buildProportionalTimelineStrip
+} from '../src/ui/primitives.js';
 import { PrecedentScreen } from '../src/ui/PrecedentScreen.js';
 
 function stripAnsi(input: string): string {
@@ -292,15 +298,15 @@ test('credential store round-trips and rejects malformed tokens', () => {
   }
 });
 
-test('ListScreen form column renders SC 13D/A, DEFM14A, and S-4 without truncation across terminal widths', () => {
+test('ListScreen drops misleading precedent count column and preserves SC 13D/A, DEFM14A, and S-4 form widths', () => {
   assert.equal(LIST_FORM_COLUMN_WIDTH, 9);
   for (const terminalWidth of [70, 80, 120]) {
     const contentWidth = Math.max(52, terminalWidth - 4);
     const listWidth = contentWidth - 2;
     const cols = computeListColumnWidths(listWidth);
     assert.equal(cols.formW, 9);
-    assert.equal(cols.fixedLeftW + cols.actionColW + 1 + cols.precColW, listWidth);
-    assert.ok(cols.actionColW >= 18);
+    assert.equal(cols.fixedLeftW + cols.actionColW, listWidth);
+    assert.ok(cols.actionColW >= 24);
 
     for (const form of ['SC 13D/A', 'SC 13D', 'DEFM14A', 'S-4/A', 'S-4', '10-K', '10-Q', '8-K']) {
       const cell = formatListFormCell(form, cols.formW);
@@ -456,15 +462,69 @@ test('cohort_scope formatting and colors honestly label ALL MATCHED vs RANKED SA
   assert.equal(resolveCohortScope(item, { ...precedent, cohort_scope: undefined }), 'full_cohort');
 });
 
-test('DetailScreen and PrecedentScreen use plain-English labels, hide internal jargon, and keep fallback', async () => {
+test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_status ruler, neutral visuals, and keep fallback', async () => {
   const internalJargonRe =
     /\b(TENSION CARD|WIRE V2|WIRE_V2|WIRE_V1|UNPOOLED|BIND|LEVER|STRUCTURAL PREDICATES|MATCHED SAMPLE)\b/i;
 
-  // 1. Full 4-slot breakdown + RANKED SAMPLE + precedents lifted above full FILING DISCLOSURE
-  const fullV2 = makeWireV2Fixture();
-  const detailV2 = await renderInkFrame(
+  // 1. Full 4-slot breakdown WITH real archive_bucket issuer_status ruler + neutral window context table
+  const fullV2 = makeWireV2Fixture({
+    archive_bucket: {
+      basis_label: 'Organic Restructuring',
+      total_arcs: 14434,
+      issuer_status_counts: {
+        Active: 9063,
+        'Acquired / Delisted': 2831,
+        'Delisted / Acquired': 334,
+        Delisted: 791,
+        'Bankrupt / Delisted': 1054,
+        'Active (Post-Ch. 11)': 361
+      }
+    }
+  });
+  const detailWithBucket = await renderInkFrame(
     React.createElement(DetailScreen, {
       item: fullV2.item,
+      index: 0,
+      total: 1,
+      selectedPrecedentIndex: 0,
+      width: 100,
+      height: 52
+    }),
+    100,
+    52
+  );
+  assert.ok(detailWithBucket.includes('CASE BREAKDOWN'));
+  assert.ok(detailWithBucket.includes('ARCHIVE CATEGORY · ORGANIC RESTRUCTURING'));
+  assert.ok(detailWithBucket.includes('14,434 CASES'));
+  assert.ok(detailWithBucket.includes('0%'));
+  assert.ok(detailWithBucket.includes('25%'));
+  assert.ok(detailWithBucket.includes('50%'));
+  assert.ok(detailWithBucket.includes('75%'));
+  assert.ok(detailWithBucket.includes('100%'));
+  assert.ok(detailWithBucket.includes('██ Active 63% (9,063)'));
+  assert.ok(detailWithBucket.includes('▓▓ Acquired 22% (3,165)'));
+  assert.equal(detailWithBucket.includes('●'), false, 'Expected bar-matched glyphs instead of floating ● dots');
+  assert.ok(detailWithBucket.includes('COMPANY-WIDE WINDOW CONTEXT'));
+  assert.ok(detailWithBucket.includes('CLOSEST PRECEDENTS'));
+  assert.ok(detailWithBucket.includes('FILING DISCLOSURE'));
+  assert.ok(
+    detailWithBucket.indexOf('CLOSEST PRECEDENTS') < detailWithBucket.indexOf('FILING DISCLOSURE'),
+    'Expected CLOSEST PRECEDENTS above FILING DISCLOSURE on DetailScreen'
+  );
+  assert.equal(detailWithBucket.includes('CONSTRAINT'), true);
+  assert.equal(detailWithBucket.includes('MOVE'), true);
+  assert.equal(detailWithBucket.includes('TRADEOFF'), true);
+  assert.equal(detailWithBucket.includes('TRAJECTORY'), true);
+  assert.equal(detailWithBucket.includes('BASIS:'), false);
+  assert.equal(detailWithBucket.includes('MATCHED ON:'), false);
+  assert.equal(internalJargonRe.test(detailWithBucket), false);
+  assert.equal(/\b(null|none|n\/a)\b/i.test(detailWithBucket), false);
+
+  // 1b. Without archive_bucket, DetailScreen must NOT draw a fake percentage ruler over 12 reranked matches
+  const noBucketV2 = makeWireV2Fixture({ archive_bucket: null });
+  const detailNoBucket = await renderInkFrame(
+    React.createElement(DetailScreen, {
+      item: noBucketV2.item,
       index: 0,
       total: 1,
       selectedPrecedentIndex: 0,
@@ -472,22 +532,10 @@ test('DetailScreen and PrecedentScreen use plain-English labels, hide internal j
       height: 44
     })
   );
-  assert.ok(detailV2.includes('CASE BREAKDOWN'));
-  assert.ok(detailV2.includes('RANKED SAMPLE'));
-  assert.ok(detailV2.includes('CONSTRAINT'));
-  assert.ok(detailV2.includes('MOVE'));
-  assert.ok(detailV2.includes('TRADEOFF'));
-  assert.ok(detailV2.includes('TRAJECTORY'));
-  assert.ok(detailV2.includes('HISTORICAL PRECEDENTS'));
-  assert.ok(detailV2.includes('FILING DISCLOSURE'));
-  assert.ok(
-    detailV2.indexOf('HISTORICAL PRECEDENTS') < detailV2.indexOf('FILING DISCLOSURE'),
-    'Expected HISTORICAL PRECEDENTS above FILING DISCLOSURE on DetailScreen'
-  );
-  assert.equal(detailV2.includes('BASIS:'), false);
-  assert.equal(detailV2.includes('MATCHED ON:'), false);
-  assert.equal(internalJargonRe.test(detailV2), false);
-  assert.equal(/\b(null|none|n\/a)\b/i.test(detailV2), false);
+  assert.equal(detailNoBucket.includes('ARCHIVE CATEGORY'), false);
+  assert.equal(detailNoBucket.includes('0%'), false);
+  assert.equal(detailNoBucket.includes('●'), false);
+  assert.ok(detailNoBucket.includes('CLOSEST PRECEDENTS'));
 
   const precWithFin: WirePrecedent = {
     ...fullV2.precedent,
@@ -501,20 +549,48 @@ test('DetailScreen and PrecedentScreen use plain-English labels, hide internal j
         operating_income: 20_000_000,
         operating_margin_pct: 5,
         fcf: 18_000_000,
-        cash: null,
-        debt: null
+        cash: 50_000_000,
+        debt: 300_000_000
       },
-      during: null,
-      post: {
+      during: {
         period_label: 'FY25',
+        revenue: 420_000_000,
+        operating_income: 24_000_000,
+        operating_margin_pct: 5.7,
+        fcf: 21_000_000,
+        cash: 65_000_000,
+        debt: 270_000_000
+      },
+      post: {
+        period_label: 'FY26',
         revenue: 448_000_000,
         operating_income: 28_000_000,
         operating_margin_pct: 6.25,
         fcf: 25_000_000,
-        cash: null,
-        debt: null
+        cash: 85_000_000,
+        debt: 240_000_000
       }
-    }
+    },
+    timeline: [
+      {
+        date: '2024-06-10',
+        form: '8-K',
+        eight_k_items: ['1.01'],
+        action: 'Signed fleet sale-leaseback agreement.',
+        motivation: null,
+        expected_outcome: null,
+        sec_url: 'https://www.sec.gov/Archives/edgar/data/9001/1.htm'
+      },
+      {
+        date: '2026-03-12',
+        form: '10-K',
+        eight_k_items: [],
+        action: 'Completed regional hub consolidation.',
+        motivation: null,
+        expected_outcome: null,
+        sec_url: 'https://www.sec.gov/Archives/edgar/data/9001/2.htm'
+      }
+    ]
   };
   const precV2 = await renderInkFrame(
     React.createElement(PrecedentScreen, {
@@ -524,20 +600,33 @@ test('DetailScreen and PrecedentScreen use plain-English labels, hide internal j
       precedentTotal: 1,
       scrollOffset: 0,
       width: 100,
-      height: 44
-    })
+      height: 52
+    }),
+    100,
+    52
   );
   assert.ok(precV2.includes('MATCHED TO ACME (8-K)'));
-  assert.ok(precV2.includes('RANKED SAMPLE'));
+  assert.equal(precV2.includes('RANKED SAMPLE'), false);
   assert.ok(precV2.includes('FINANCIALS'));
-  assert.ok(precV2.includes('FY'));
-  assert.ok(precV2.includes('Fixed fleet lease overhang'));
-  assert.ok(precV2.includes('Sale-leaseback refinancing'));
-  assert.ok(precV2.includes('Higher recurring lease expense'));
-  assert.ok(precV2.includes('Stabilized liquidity'));
+  assert.ok(precV2.includes('FY · COMPANY-WIDE'));
+  assert.ok(precV2.includes('SHAPE'));
+  assert.ok(precV2.includes('Op. Margin'));
+  assert.ok(precV2.includes('Cash'));
+  assert.ok(precV2.includes('Debt'));
+  assert.ok(precV2.includes('1.8Y SPAN'));
+  assert.ok(precV2.includes('┼'));
+  assert.ok(precV2.includes('│ Signed fleet sale-leaseback'));
+  assert.equal(precV2.includes('●'), false, 'Expected ┼ ticks and │ gutter instead of ● dots');
   assert.equal(precV2.includes('BASIS:'), false);
   assert.equal(internalJargonRe.test(precV2), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(precV2), false);
+
+  // Unit assertions on helper edge cases
+  assert.equal(buildNeutralSpark([10, 20, 30]), '▁▅█');
+  assert.equal(buildNeutralSpark([10, null]), '');
+  assert.equal(buildIssuerStatusRulerLines({}, 80).length, 0);
+  assert.equal(buildPrecedentWindowTableLines([], 0, 80).length, 0);
+  assert.equal(buildProportionalTimelineStrip(precWithFin.timeline!.slice(0, 1), 80).lines.length, 0);
 
   // 2. Partial breakdown (sparse microcap with tension_bind: null, tension_tradeoff: null)
   const partialPrec: WirePrecedent = {

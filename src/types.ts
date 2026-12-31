@@ -96,6 +96,12 @@ export interface WireCohortSummary {
   episode_state_counts: Record<string, number>;
 }
 
+export interface WireArchiveBucket {
+  basis_label: string;
+  total_arcs: number;
+  issuer_status_counts: Record<string, number>;
+}
+
 export interface WireFeedItem extends WireTensionCardFields {
   id: string;
   filing_date: string;
@@ -113,6 +119,7 @@ export interface WireFeedItem extends WireTensionCardFields {
   accession_number: string | null;
   pulse: string;
   cohort: WireCohortSummary;
+  archive_bucket?: WireArchiveBucket | null;
   precedents: WirePrecedent[];
 }
 

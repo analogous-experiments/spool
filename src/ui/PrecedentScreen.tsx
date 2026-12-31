@@ -13,8 +13,16 @@ import {
   type ClassifiedPredicate
 } from '../format.js';
 import type { WireFeedItem, WireFinancialTable, WirePrecedent } from '../types.js';
-import { COLORS, cohortScopeColor, issuerStatusStyle, PREDICATE_STYLES } from './colors.js';
 import {
+  COLORS,
+  cohortScopeColor,
+  filingFormColor,
+  issuerStatusStyle,
+  PREDICATE_STYLES
+} from './colors.js';
+import {
+  buildNeutralSpark,
+  buildProportionalTimelineStrip,
   buildScrollRail,
   buildTensionCardLines,
   SectionRule,
@@ -94,19 +102,24 @@ function buildFinancialTableRows(
 
   const metrics: Array<{
     label: string;
-    key: 'revenue' | 'operating_income' | 'fcf';
+    key: 'revenue' | 'operating_income' | 'operating_margin_pct' | 'fcf' | 'cash' | 'debt';
+    kind: 'money' | 'pct';
     showDelta?: boolean;
   }> = [
-    { label: 'Revenue', key: 'revenue', showDelta: true },
-    { label: 'Op. Income', key: 'operating_income' },
-    { label: isCompact ? 'FCF' : 'Free Cash Flow', key: 'fcf' }
+    { label: 'Revenue', key: 'revenue', kind: 'money', showDelta: true },
+    { label: 'Op. Income', key: 'operating_income', kind: 'money' },
+    { label: isCompact ? 'Op. Margin' : 'Op. Margin %', key: 'operating_margin_pct', kind: 'pct' },
+    { label: isCompact ? 'FCF' : 'Free Cash Flow', key: 'fcf', kind: 'money' },
+    { label: 'Cash', key: 'cash', kind: 'money' },
+    { label: 'Debt', key: 'debt', kind: 'money' }
   ];
 
   const activeRows = metrics.filter((m) => cols.some((c) => c.win[m.key] !== null));
   if (activeRows.length === 0) return [];
 
+  const showSpark = width >= 72 && cols.length >= 2;
+  const sparkW = 6;
   const pct = table.revenue_delta_pct;
-  const pctColor = pct === null ? COLORS.muted : pct >= 0 ? COLORS.up : COLORS.down;
   const pctStr = pct !== null ? `${pct >= 0 ? '▲ +' : '▼ '}${pct.toFixed(0)}%` : '—';
 
   const rows: React.ReactNode[] = [
@@ -117,6 +130,7 @@ function buildFinancialTableRows(
           {c.title.slice(0, colW - 1).padEnd(colW)}
         </Text>
       ))}
+      {showSpark ? <Text bold color={COLORS.muted}>{'SHAPE'.padEnd(sparkW)}</Text> : null}
       {table.revenue_delta_pct !== null ? (
         <Text bold color={COLORS.muted}>{'CHANGE'.padStart(deltaW)}</Text>
       ) : null}
@@ -124,20 +138,29 @@ function buildFinancialTableRows(
   ];
 
   activeRows.forEach((m) => {
+    const spark = showSpark ? buildNeutralSpark(cols.map((c) => c.win[m.key])) : '';
     rows.push(
       <Box key={`fin-${m.key}`} flexShrink={0}>
         <Text color={COLORS.secondary}>{m.label.padEnd(labelW)}</Text>
         {cols.map((c) => {
           const val = c.win[m.key];
-          const txt = val !== null ? formatCompactMoney(val) : '—';
+          const txt =
+            val === null
+              ? '—'
+              : m.kind === 'pct'
+                ? `${val.toFixed(1)}%`
+                : formatCompactMoney(val);
           return (
             <Text key={c.title} color={val !== null ? COLORS.text : COLORS.dim}>
               {txt.padEnd(colW)}
             </Text>
           );
         })}
+        {showSpark ? (
+          <Text color={COLORS.cream}>{spark.padEnd(sparkW)}</Text>
+        ) : null}
         {table.revenue_delta_pct !== null ? (
-          <Text bold={Boolean(m.showDelta)} color={m.showDelta ? pctColor : COLORS.dim}>
+          <Text color={m.showDelta ? COLORS.cream : COLORS.dim}>
             {(m.showDelta ? pctStr : '').padStart(deltaW)}
           </Text>
         ) : null}
@@ -224,7 +247,7 @@ export function PrecedentScreen({
     <SectionRule
       key="rule-match"
       label={`MATCHED TO ${subjectLabel.toUpperCase()}`}
-      rightTag={cohortScopeLabel}
+      rightTag={cohortScope === 'full_cohort' ? cohortScopeLabel : undefined}
       rightColor={scopeColor}
       width={contentWidth}
     />
@@ -286,7 +309,7 @@ export function PrecedentScreen({
 
   lines.push(<Text key="gap-fin"> </Text>);
 
-  // 4. Pre -> During -> Post Financials Table (basis tag indicates FY vs Standalone Q)
+  // 4. Pre -> During -> Post Financials Table (neutral company-wide concurrent context)
   const finTable = p.financial_table ?? null;
   const finRows = finTable ? buildFinancialTableRows(finTable, contentWidth) : [];
   if (finTable && finRows.length > 0) {
@@ -294,7 +317,7 @@ export function PrecedentScreen({
       <SectionRule
         key="rule-fin"
         label="FINANCIALS"
-        rightTag={finTable.basis_label.toUpperCase()}
+        rightTag={`${finTable.basis_label.toUpperCase()} · COMPANY-WIDE`}
         rightColor={COLORS.cream}
         width={contentWidth}
       />
@@ -303,21 +326,30 @@ export function PrecedentScreen({
     lines.push(<Text key="gap-tl"> </Text>);
   }
 
-  // 5. Full Untruncated Chronological SEC Filing Timeline
+  // 5. Proportional Filing Timeline Strip + Form-Color-Guttered Disclosures
   const timeline = (p.timeline ?? []).slice(0, 4);
+  const strip = buildProportionalTimelineStrip(timeline, contentWidth, 'prec-tl-strip');
+  const countLabel = `${timeline.length} KEY ${timeline.length === 1 ? 'DISCLOSURE' : 'DISCLOSURES'}`;
   lines.push(
     <SectionRule
       key="rule-tl"
       label="FILING TIMELINE"
       rightTag={
         timeline.length > 0
-          ? `${timeline.length} KEY ${timeline.length === 1 ? 'DISCLOSURE' : 'DISCLOSURES'}`
+          ? strip.spanTag
+            ? `${strip.spanTag} · ${countLabel}`
+            : countLabel
           : 'EDGAR'
       }
       rightColor={COLORS.slate}
       width={contentWidth}
     />
   );
+
+  if (strip.lines.length > 0) {
+    lines.push(...strip.lines);
+    lines.push(<Text key="tl-strip-gap"> </Text>);
+  }
 
   if (timeline.length === 0) {
     lines.push(
@@ -327,6 +359,7 @@ export function PrecedentScreen({
     );
   } else {
     timeline.forEach((m, idx) => {
+      const formColor = filingFormColor(m.form);
       const items8k = m.eight_k_items.length > 0 ? ` · Items ${m.eight_k_items.join(', ')}` : '';
       const mLinkLabel = `SEC ${m.form}`;
       const mLink = m.sec_url ? formatOsc8Link(mLinkLabel, m.sec_url) : null;
@@ -334,10 +367,10 @@ export function PrecedentScreen({
       lines.push(
         <Box key={`tl-h-${idx}`} justifyContent="space-between" width={contentWidth}>
           <Text>
-            <Text color={COLORS.coral} bold>● </Text>
+            <Text color={formColor} bold>▌ </Text>
             <Text bold color={COLORS.cream}>{formatFullDate(m.date)}</Text>
             <Text color={COLORS.dim}> · </Text>
-            <Text color={COLORS.slate} bold>{m.form}</Text>
+            <Text color={formColor} bold>{m.form}</Text>
             {items8k ? <Text color={COLORS.muted}>{items8k}</Text> : null}
             {m.sec_url ? <Text color={COLORS.dim}>  [{idx + 1}]</Text> : null}
           </Text>
@@ -345,34 +378,35 @@ export function PrecedentScreen({
         </Box>
       );
 
-      // Full untruncated action prose
+      // Form-colored left gutter beside every wrapped disclosure paragraph
       wrapFullText(m.action, Math.max(20, contentWidth - 2)).forEach((al, aIdx) => {
         lines.push(
-          <Text key={`tl-a-${idx}-${aIdx}`} color={COLORS.text}>
-            {'  '}{al}
+          <Text key={`tl-a-${idx}-${aIdx}`}>
+            <Text color={formColor}>│ </Text>
+            <Text color={COLORS.text}>{al}</Text>
           </Text>
         );
       });
 
-      // Full untruncated motivation prose (when present)
       const motClean = cleanOptionalProse(m.motivation);
       if (motClean) {
         wrapFullText(`Motivation: ${motClean}`, Math.max(20, contentWidth - 2)).forEach((ml, mIdx) => {
           lines.push(
-            <Text key={`tl-m-${idx}-${mIdx}`} color={COLORS.muted}>
-              {'  '}{ml}
+            <Text key={`tl-m-${idx}-${mIdx}`}>
+              <Text color={formColor}>│ </Text>
+              <Text color={COLORS.muted}>{ml}</Text>
             </Text>
           );
         });
       }
 
-      // Full untruncated expected outcome prose (when present)
       const expClean = cleanOptionalProse(m.expected_outcome);
       if (expClean) {
         wrapFullText(`Expected outcome: ${expClean}`, Math.max(20, contentWidth - 2)).forEach((el, eIdx) => {
           lines.push(
-            <Text key={`tl-e-${idx}-${eIdx}`} color={COLORS.muted}>
-              {'  '}{el}
+            <Text key={`tl-e-${idx}-${eIdx}`}>
+              <Text color={formColor}>│ </Text>
+              <Text color={COLORS.muted}>{el}</Text>
             </Text>
           );
         });
