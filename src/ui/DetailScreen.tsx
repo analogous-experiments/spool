@@ -4,19 +4,29 @@ import {
   classifyMatchPredicates,
   cleanOptionalProse,
   formatCalendarDate,
+  formatCohortScopeLabel,
   formatFilingLinkLabel,
   formatFinancialDelta,
   formatOsc8Link,
   formatPrecedentLinkLabel,
   fullKindLabel,
   getPrecedentCaseId,
+  hasTensionCard,
+  resolveCohortScope,
   wrapFullText,
   type ClassifiedPredicate
 } from '../format.js';
 import type { WireFeedItem } from '../types.js';
-import { COLORS, issuerStatusStyle, kindColor, PREDICATE_STYLES } from './colors.js';
+import {
+  COLORS,
+  cohortScopeColor,
+  issuerStatusStyle,
+  kindColor,
+  PREDICATE_STYLES
+} from './colors.js';
 import {
   buildScrollRail,
+  buildTensionCardLines,
   CohortBar,
   DeltaReadout,
   DomainBar,
@@ -123,9 +133,12 @@ export function DetailScreen({
   const filingLink = item.sec_url ? formatOsc8Link(filingLinkLabel, item.sec_url) : null;
   const motivationText = cleanOptionalProse(item.motivation);
   const expectedOutcomeText = cleanOptionalProse(item.expected_outcome);
-  const scopeColor = item.cohort.cohort_scope === 'full_cohort' ? COLORS.sage : COLORS.cream;
+  const cohortScope = resolveCohortScope(item);
+  const cohortScopeLabel = formatCohortScopeLabel(cohortScope, item.cohort.cohort_scope_label);
+  const scopeColor = cohortScopeColor(cohortScope);
 
   const precs = item.precedents.slice(0, 4);
+  const itemTensionLines = buildTensionCardLines(item, contentWidth, { keyPrefix: 'item-tc' });
   const sharedPreds = classifyMatchPredicates(precs[0]?.match_basis);
 
   // Build flat exact-height virtual lines with ZERO prose truncation.
@@ -176,18 +189,36 @@ export function DetailScreen({
 
   lines.push(<Text key="gap-1"> </Text>);
 
-  // 3. Structural Cohort & Prominent Color-Coded Match Predicates
+  // 3. Tension Card primary dossier block (wire_v2) with graceful wire_v1 fallback
+  if (itemTensionLines.length > 0) {
+    lines.push(
+      <SectionRule
+        key="rule-tension"
+        label="TENSION CARD"
+        rightTag={item.wire_schema_version === 'wire_v2' ? 'WIRE V2' : undefined}
+        rightColor={COLORS.cream}
+        width={contentWidth}
+      />
+    );
+    lines.push(...itemTensionLines);
+    lines.push(<Text key="gap-tension"> </Text>);
+  }
+
+  // 4. Structural Cohort & honest scope header
   lines.push(
     <SectionRule
       key="rule-cohort"
       label="COHORT"
-      rightTag={item.cohort.cohort_scope_label}
+      rightTag={cohortScopeLabel}
       rightColor={scopeColor}
       width={contentWidth}
     />
   );
-  if (sharedPreds.length > 0) {
+  if (itemTensionLines.length === 0 && sharedPreds.length > 0) {
     lines.push(...buildPredicateLines(sharedPreds, 'MATCHED ON: ', contentWidth));
+  } else if (sharedPreds.length > 0) {
+    const basisText = sharedPreds.map((p) => p.label).join(' · ');
+    pushLabeledWrapped(lines, 'basis', 'BASIS', basisText, contentWidth, COLORS.muted, COLORS.secondary);
   }
   // CohortBar renders 2 rows; push as 2 exact-height placeholders via wrapper awareness
   const cohortBarStart = lines.length;
@@ -251,8 +282,20 @@ export function DetailScreen({
         </Box>
       );
 
-      // Line 2+: Full wrapped episode summary (zero truncation)
-      if (summaryClean) {
+      const precTensionLines = buildTensionCardLines(p, contentWidth, {
+        keyPrefix: `p-${precKey}-tc`,
+        indent: '   ',
+        rowBg,
+        rail,
+        railColor
+      });
+      const precHasTension = hasTensionCard(p);
+      const precHasTensionTrajectory = Boolean(cleanOptionalProse(p.tension_trajectory));
+
+      // Line 2+: Tension Card (wire_v2) or fallback wrapped episode summary (wire_v1)
+      if (precTensionLines.length > 0) {
+        lines.push(...precTensionLines);
+      } else if (summaryClean) {
         const sumLines = wrapFullText(summaryClean, Math.max(20, contentWidth - 6));
         sumLines.forEach((sl, sIdx) => {
           lines.push(
@@ -266,8 +309,11 @@ export function DetailScreen({
         });
       }
 
-      // Line 3+: Domain · full SIC Industry · full Trajectory (wrapped cleanly, zero truncation)
-      const metaFull = `${p.domain}${p.sic_industry ? ` · ${p.sic_industry}` : ''} · ${p.trajectory_and_milestones}`;
+      // Line 3+: Domain · full SIC Industry (· full Trajectory when not already shown in Tension Card)
+      const includeTrajectoryMeta = !precHasTension || !precHasTensionTrajectory;
+      const metaFull = `${p.domain}${p.sic_industry ? ` · ${p.sic_industry}` : ''}${
+        includeTrajectoryMeta && p.trajectory_and_milestones ? ` · ${p.trajectory_and_milestones}` : ''
+      }`;
       const metaLines = wrapFullText(metaFull, Math.max(20, contentWidth - 6));
       metaLines.forEach((ml, mIdx) => {
         if (mIdx === 0 && ml.startsWith(p.domain)) {

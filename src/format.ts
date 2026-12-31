@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { MCP_ENDPOINT_URL } from './config.js';
 import type {
+  TensionSlotKey,
   WireCohortSummary,
   WireFeedItem,
   WireFinancialDelta,
-  WirePrecedent
+  WirePrecedent,
+  WireTensionCardFields
 } from './types.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -230,6 +232,102 @@ export function cleanOptionalProse(raw: string | null | undefined): string | nul
     return null;
   }
   return trimmed;
+}
+
+export type TensionCardLabel = 'BIND' | 'LEVER' | 'TRADEOFF' | 'TRAJECTORY';
+
+export interface TensionCardRow {
+  slot: TensionSlotKey;
+  label: TensionCardLabel;
+  text: string;
+}
+
+const TENSION_SLOT_DESCRIPTORS: ReadonlyArray<{
+  slot: TensionSlotKey;
+  field: keyof Pick<
+    WireTensionCardFields,
+    'tension_bind' | 'tension_lever' | 'tension_tradeoff' | 'tension_trajectory'
+  >;
+  label: TensionCardLabel;
+}> = [
+  { slot: 'bind', field: 'tension_bind', label: 'BIND' },
+  { slot: 'lever', field: 'tension_lever', label: 'LEVER' },
+  { slot: 'tradeoff', field: 'tension_tradeoff', label: 'TRADEOFF' },
+  { slot: 'trajectory', field: 'tension_trajectory', label: 'TRAJECTORY' }
+];
+
+/**
+ * Extract populated Tension Card slots in canonical order (`BIND`, `LEVER`, `TRADEOFF`, `TRAJECTORY`).
+ * Null, empty, or placeholder strings ("null", "None", "N/A", etc.) are cleanly omitted.
+ */
+export function extractTensionCardRows(
+  source: WireTensionCardFields | null | undefined
+): TensionCardRow[] {
+  if (!source) return [];
+  const rows: TensionCardRow[] = [];
+  for (const desc of TENSION_SLOT_DESCRIPTORS) {
+    const clean = cleanOptionalProse(source[desc.field]);
+    if (clean) {
+      rows.push({ slot: desc.slot, label: desc.label, text: clean });
+    }
+  }
+  return rows;
+}
+
+export function hasTensionCard(source: WireTensionCardFields | null | undefined): boolean {
+  return extractTensionCardRows(source).length > 0;
+}
+
+export function formatTensionCardText(
+  source: WireTensionCardFields | null | undefined,
+  width: number = 80
+): string[] {
+  const rows = extractTensionCardRows(source);
+  if (rows.length === 0) return [];
+  const labelW = Math.max(...rows.map((r) => r.label.length));
+  const gutter = '  ';
+  const prefixW = labelW + gutter.length;
+  const valueW = Math.max(12, width - prefixW);
+  const out: string[] = [];
+  for (const row of rows) {
+    const wrapped = wrapFullText(row.text, valueW);
+    wrapped.forEach((line, idx) => {
+      const prefix = idx === 0 ? `${row.label.padEnd(labelW)}${gutter}` : ' '.repeat(prefixW);
+      out.push(`${prefix}${line}`);
+    });
+  }
+  return out;
+}
+
+const COHORT_SCOPE_LABELS: Record<string, string> = {
+  full_cohort: 'FULL COHORT',
+  matched_sample: 'MATCHED SAMPLE',
+  retrieved_sample: 'MATCHED SAMPLE'
+};
+
+/**
+ * Render an honest cohort-scope badge without misrepresenting a sample or unknown scope as FULL COHORT.
+ */
+export function formatCohortScopeLabel(
+  scope: string | null | undefined,
+  explicitLabel?: string | null
+): string {
+  const normalized = cleanOptionalProse(scope)?.toLowerCase();
+  if (normalized && COHORT_SCOPE_LABELS[normalized]) {
+    return COHORT_SCOPE_LABELS[normalized]!;
+  }
+  const fallbackLabel = cleanOptionalProse(explicitLabel)?.toUpperCase();
+  if (fallbackLabel && fallbackLabel !== 'FULL COHORT') {
+    return fallbackLabel;
+  }
+  return 'COHORT SAMPLE';
+}
+
+export function resolveCohortScope(
+  item: WireFeedItem,
+  precedent?: WirePrecedent
+): string | undefined {
+  return precedent?.cohort_scope ?? item.cohort_scope ?? item.cohort.cohort_scope;
 }
 
 export function isSafeHttpsUrl(url: string | null | undefined): url is string {

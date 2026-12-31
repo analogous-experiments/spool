@@ -45,7 +45,24 @@ export interface WirePrecedentMilestone {
   sec_url: string | null;
 }
 
-export interface WirePrecedent {
+export type WireSchemaVersion = 'wire_v1' | 'wire_v2';
+
+export type WireCohortScope = 'full_cohort' | 'matched_sample' | 'retrieved_sample' | string;
+
+export type TensionSlotKey = 'bind' | 'lever' | 'tradeoff' | 'trajectory';
+
+export interface WireTensionCardFields {
+  wire_schema_version?: WireSchemaVersion | string;
+  tension_bind?: string | null;
+  tension_lever?: string | null;
+  tension_tradeoff?: string | null;
+  tension_trajectory?: string | null;
+  has_tension_bind?: boolean;
+  has_tension_tradeoff?: boolean;
+  cohort_scope?: WireCohortScope;
+}
+
+export interface WirePrecedent extends WireTensionCardFields {
   case_id?: number;
   /** @deprecated Transitional fallback for pre-migration feeds; backend now emits `case_id`. */
   arc_id?: number;
@@ -67,8 +84,8 @@ export interface WirePrecedent {
 }
 
 export interface WireCohortSummary {
-  cohort_scope: 'full_cohort' | 'retrieved_sample';
-  cohort_scope_label: 'FULL COHORT' | 'MATCHED SAMPLE';
+  cohort_scope: WireCohortScope;
+  cohort_scope_label?: 'FULL COHORT' | 'MATCHED SAMPLE' | string;
   matched_cases: number;
   sampled_cases?: number;
   domain_counts: {
@@ -79,7 +96,7 @@ export interface WireCohortSummary {
   episode_state_counts: Record<string, number>;
 }
 
-export interface WireFeedItem {
+export interface WireFeedItem extends WireTensionCardFields {
   id: string;
   filing_date: string;
   ticker: string | null;
