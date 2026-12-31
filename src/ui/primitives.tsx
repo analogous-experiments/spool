@@ -102,13 +102,15 @@ export function SectionRule({
   width: number;
 }) {
   const safeW = Math.max(16, width);
-  const leftText = `── ${label} `;
   const rightText = rightTag ? ` ${rightTag} ──` : '';
+  const maxLabel = Math.max(6, safeW - 5 - rightText.length);
+  const cleanLabel = truncate(label, maxLabel);
+  const leftText = `── ${cleanLabel} `;
   const fill = Math.max(1, safeW - leftText.length - rightText.length);
   return (
     <Box flexShrink={0}>
       <Text color={COLORS.rule}>── </Text>
-      <Text bold color={COLORS.muted}>{label}</Text>
+      <Text bold color={COLORS.muted}>{cleanLabel}</Text>
       <Text color={COLORS.rule}> {'─'.repeat(fill)}</Text>
       {rightTag ? (
         <>
@@ -457,11 +459,11 @@ export function buildPrecedentWindowTableLines(
   const showBasis = width >= 82;
   const idxW = 3;
   const tickerW = 8;
-  const mixW = 9;
+  const mixW = 8;
   const statusW = 10;
-  const spanW = 11;
-  const basisW = showBasis ? 6 : 0;
-  const metricW = showFcf ? 13 : 15;
+  const spanW = 10;
+  const basisW = showBasis ? 4 : 0;
+  const metricW = showFcf ? 14 : 16;
 
   const lines: React.ReactNode[] = [
     <Text key={`${keyPrefix}-cap`} color={COLORS.muted} wrap="truncate">
@@ -473,7 +475,7 @@ export function buildPrecedentWindowTableLines(
       <Text bold color={COLORS.muted}>{'MIX'.padEnd(mixW)}</Text>
       <Text bold color={COLORS.muted}>{'STATUS'.padEnd(statusW)}</Text>
       <Text bold color={COLORS.muted}>{'SPAN'.padEnd(spanW)}</Text>
-      {showBasis ? <Text bold color={COLORS.muted}>{'BASIS'.padEnd(basisW)}</Text> : null}
+      {showBasis ? <Text bold color={COLORS.muted}>{'PER'.padEnd(basisW)}</Text> : null}
       <Text bold color={COLORS.muted}>{'REV'.padEnd(metricW)}</Text>
       <Text bold color={COLORS.muted}>{'OI'.padEnd(metricW)}</Text>
       {showFcf ? <Text bold color={COLORS.muted}>{'FCF'.padEnd(metricW)}</Text> : null}

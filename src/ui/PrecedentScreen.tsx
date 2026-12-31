@@ -1,7 +1,6 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import {
-  classifyMatchPredicates,
   cleanOptionalProse,
   formatCohortScopeLabel,
   formatCompactMoney,
@@ -9,21 +8,18 @@ import {
   formatOsc8Link,
   formatPrecedentLinkLabel,
   resolveCohortScope,
-  wrapFullText,
-  type ClassifiedPredicate
+  wrapFullText
 } from '../format.js';
 import type { WireFeedItem, WireFinancialTable, WirePrecedent } from '../types.js';
 import {
   COLORS,
   cohortScopeColor,
   filingFormColor,
-  issuerStatusStyle,
-  PREDICATE_STYLES
+  issuerStatusStyle
 } from './colors.js';
 import {
   buildProportionalTimelineStrip,
   buildScrollRail,
-  buildTensionCardLines,
   SectionRule,
   TitledPanel
 } from './primitives.js';
@@ -36,49 +32,6 @@ interface PrecedentScreenProps {
   scrollOffset: number;
   width: number;
   height: number;
-}
-
-function buildPredicatePillRows(
-  preds: ClassifiedPredicate[],
-  prefix: string,
-  width: number
-): React.ReactNode[] {
-  if (preds.length === 0) return [];
-  const rows: ClassifiedPredicate[][] = [];
-  let cur: ClassifiedPredicate[] = [];
-  let curLen = prefix.length;
-
-  for (const p of preds) {
-    const st = PREDICATE_STYLES[p.role];
-    const chipLen = st.roleLabel.length + 1 + p.label.length + 2 + 3;
-    if (cur.length > 0 && curLen + chipLen > width) {
-      rows.push(cur);
-      cur = [p];
-      curLen = prefix.length + chipLen;
-    } else {
-      cur.push(p);
-      curLen += chipLen;
-    }
-  }
-  if (cur.length > 0) rows.push(cur);
-
-  return rows.map((rowPreds, rIdx) => (
-    <Box key={`mp-${rIdx}`} flexShrink={0}>
-      <Text bold color={COLORS.muted}>
-        {rIdx === 0 ? prefix : ' '.repeat(prefix.length)}
-      </Text>
-      {rowPreds.map((p, pIdx) => {
-        const st = PREDICATE_STYLES[p.role];
-        return (
-          <React.Fragment key={`${p.role}-${p.label}-${pIdx}`}>
-            {pIdx > 0 ? <Text>   </Text> : null}
-            <Text color={st.fg} bold>{st.roleLabel} </Text>
-            <Text backgroundColor={st.bg} color={st.fg} bold>{` ${p.label} `}</Text>
-          </React.Fragment>
-        );
-      })}
-    </Box>
-  ));
 }
 
 function formatMetricChange(
@@ -216,9 +169,6 @@ export function PrecedentScreen({
   const edgarLabel = formatPrecedentLinkLabel(p.years);
   const edgarLink = p.edgar_url ? formatOsc8Link(edgarLabel, p.edgar_url) : null;
   const subjectLabel = item.ticker ? `${item.ticker} (${item.form})` : item.company;
-  const predicates = classifyMatchPredicates(p.match_basis);
-  const tensionLines = buildTensionCardLines(p, contentWidth, { keyPrefix: 'prec-tc' });
-  const hasTensionTrajectory = Boolean(cleanOptionalProse(p.tension_trajectory));
   const cohortScope = resolveCohortScope(item, p);
   const cohortScopeLabel = formatCohortScopeLabel(cohortScope, item.cohort.cohort_scope_label);
   const scopeColor = cohortScopeColor(cohortScope);
@@ -266,7 +216,7 @@ export function PrecedentScreen({
     }
   }
 
-  // 2. Primary Dossier Block: plain-English structured breakdown (fallback to predicate pills when absent)
+  // 2. Concise factual case summary + path (no internal arc cards or v3 taxonomy pills)
   lines.push(<Text key="gap-top"> </Text>);
   lines.push(
     <SectionRule
@@ -277,11 +227,6 @@ export function PrecedentScreen({
       width={contentWidth}
     />
   );
-  if (tensionLines.length > 0) {
-    lines.push(...tensionLines);
-  } else if (predicates.length > 0) {
-    lines.push(...buildPredicatePillRows(predicates, '', contentWidth));
-  }
 
   // 3. Full Wrapped Episode Summary + Path / State
   if (summaryClean) {
@@ -301,35 +246,31 @@ export function PrecedentScreen({
   }
 
   const stateTag = `${p.episode_state}${p.situation_count ? ` · ${p.situation_count} filings` : ''}`;
-  if (tensionLines.length > 0 && hasTensionTrajectory) {
-    lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
+  const pathText = `PATH: ${p.trajectory_and_milestones}`;
+  if (pathText.length + stateTag.length + 3 <= contentWidth) {
+    lines.push(
+      <Box key="path-row" justifyContent="space-between" width={contentWidth}>
+        <Text>
+          <Text bold color={COLORS.muted}>PATH: </Text>
+          <Text color={isAdverse ? COLORS.coral : COLORS.text}>{p.trajectory_and_milestones}</Text>
+        </Text>
+        <Text color={COLORS.muted}>{stateTag}</Text>
+      </Box>
+    );
   } else {
-    const pathText = `PATH: ${p.trajectory_and_milestones}`;
-    if (pathText.length + stateTag.length + 3 <= contentWidth) {
+    wrapFullText(pathText, contentWidth).forEach((ln, idx) => {
       lines.push(
-        <Box key="path-row" justifyContent="space-between" width={contentWidth}>
-          <Text>
+        idx === 0 && ln.startsWith('PATH: ') ? (
+          <Text key={`path-${idx}`}>
             <Text bold color={COLORS.muted}>PATH: </Text>
-            <Text color={isAdverse ? COLORS.coral : COLORS.text}>{p.trajectory_and_milestones}</Text>
+            <Text color={isAdverse ? COLORS.coral : COLORS.text}>{ln.slice(6)}</Text>
           </Text>
-          <Text color={COLORS.muted}>{stateTag}</Text>
-        </Box>
+        ) : (
+          <Text key={`path-${idx}`} color={isAdverse ? COLORS.coral : COLORS.text}>{ln}</Text>
+        )
       );
-    } else {
-      wrapFullText(pathText, contentWidth).forEach((ln, idx) => {
-        lines.push(
-          idx === 0 && ln.startsWith('PATH: ') ? (
-            <Text key={`path-${idx}`}>
-              <Text bold color={COLORS.muted}>PATH: </Text>
-              <Text color={isAdverse ? COLORS.coral : COLORS.text}>{ln.slice(6)}</Text>
-            </Text>
-          ) : (
-            <Text key={`path-${idx}`} color={isAdverse ? COLORS.coral : COLORS.text}>{ln}</Text>
-          )
-        );
-      });
-      lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
-    }
+    });
+    lines.push(<Text key="state-sub" color={COLORS.muted}>{stateTag}</Text>);
   }
 
   lines.push(<Text key="gap-fin"> </Text>);

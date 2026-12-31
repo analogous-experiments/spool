@@ -462,11 +462,11 @@ test('cohort_scope formatting and colors honestly label ALL MATCHED vs RANKED SA
   assert.equal(resolveCohortScope(item, { ...precedent, cohort_scope: undefined }), 'full_cohort');
 });
 
-test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_status ruler, neutral visuals, and keep fallback', async () => {
+test('DetailScreen and PrecedentScreen lead with primary-source disclosures, real issuer_status ruler, neutral visuals, and hide cards/v3 pills', async () => {
   const internalJargonRe =
-    /\b(TENSION CARD|WIRE V2|WIRE_V2|WIRE_V1|UNPOOLED|BIND|LEVER|STRUCTURAL PREDICATES|MATCHED SAMPLE)\b/i;
+    /\b(TENSION CARD|CASE BREAKDOWN|WIRE V2|WIRE_V2|WIRE_V1|UNPOOLED|BIND|LEVER|CONSTRAINT|MOVE|TRADEOFF|TRAJECTORY|STRUCTURAL PREDICATES|MATCHED SAMPLE|MATCHED ON|MECHANISM|VEHICLE|CATALYST)\b/i;
 
-  // 1. Full 4-slot breakdown WITH real archive_bucket issuer_status ruler + neutral window context table
+  // 1. Primary-source disclosure + real archive_bucket issuer_status ruler + concise precedent summaries (no cards, no v3 pills)
   const fullV2 = makeWireV2Fixture({
     archive_bucket: {
       basis_label: 'Organic Restructuring',
@@ -493,7 +493,10 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
     100,
     52
   );
-  assert.ok(detailWithBucket.includes('CASE BREAKDOWN'));
+  assert.ok(detailWithBucket.includes('ACTION: Closed $450M senior secured refinancing facility.'));
+  assert.ok(detailWithBucket.includes('MOTIVATION: Address 2027 maturity wall.'));
+  assert.ok(detailWithBucket.includes('EXPECTED OUTCOME: Lower near-term default risk.'));
+  assert.equal(detailWithBucket.includes('FILING DISCLOSURE'), false, 'Primary disclosure should render once at top');
   assert.ok(detailWithBucket.includes('ARCHIVE CATEGORY · ORGANIC RESTRUCTURING'));
   assert.ok(detailWithBucket.includes('14,434 CASES'));
   assert.ok(detailWithBucket.includes('0%'));
@@ -506,17 +509,11 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
   assert.equal(detailWithBucket.includes('●'), false, 'Expected bar-matched glyphs instead of floating ● dots');
   assert.ok(detailWithBucket.includes('COMPANY-WIDE WINDOW CONTEXT'));
   assert.ok(detailWithBucket.includes('CLOSEST PRECEDENTS'));
-  assert.ok(detailWithBucket.includes('FILING DISCLOSURE'));
-  assert.ok(
-    detailWithBucket.indexOf('CLOSEST PRECEDENTS') < detailWithBucket.indexOf('FILING DISCLOSURE'),
-    'Expected CLOSEST PRECEDENTS above FILING DISCLOSURE on DetailScreen'
-  );
-  assert.equal(detailWithBucket.includes('CONSTRAINT'), true);
-  assert.equal(detailWithBucket.includes('MOVE'), true);
-  assert.equal(detailWithBucket.includes('TRADEOFF'), true);
-  assert.equal(detailWithBucket.includes('TRAJECTORY'), true);
+  assert.ok(detailWithBucket.includes('Legacy summary fallback text.'));
+  assert.ok(detailWithBucket.includes('Defensive -> Stabilization'));
+  assert.equal(detailWithBucket.includes('Fixed fleet lease overhang'), false, 'Internal card text must not render on DetailScreen');
+  assert.equal(detailWithBucket.includes('Near-term 2027 debt maturity wall'), false, 'Internal card text must not render on DetailScreen');
   assert.equal(detailWithBucket.includes('BASIS:'), false);
-  assert.equal(detailWithBucket.includes('MATCHED ON:'), false);
   assert.equal(internalJargonRe.test(detailWithBucket), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(detailWithBucket), false);
 
@@ -606,7 +603,9 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
     52
   );
   assert.ok(precV2.includes('MATCHED TO ACME (8-K)'));
-  assert.equal(precV2.includes('RANKED SAMPLE'), false);
+  assert.ok(precV2.includes('CASE: Legacy summary fallback text.'));
+  assert.ok(precV2.includes('PATH: Defensive -> Stabilization'));
+  assert.equal(precV2.includes('Fixed fleet lease overhang'), false, 'Internal card text must not render on PrecedentScreen');
   assert.ok(precV2.includes('FINANCIALS'));
   assert.ok(precV2.includes('FY · COMPANY-WIDE'));
   assert.equal(precV2.includes('SHAPE'), false, 'Fused block spark column should stay removed for legibility');
@@ -662,37 +661,29 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
   assert.equal(buildPrecedentWindowTableLines([], 0, 80).length, 0);
   assert.equal(buildProportionalTimelineStrip(precWithFin.timeline!.slice(0, 1), 80).lines.length, 0);
 
-  // 2. Partial breakdown (sparse microcap with tension_bind: null, tension_tradeoff: null)
-  const partialPrec: WirePrecedent = {
-    ...fullV2.precedent,
-    tension_bind: null,
-    tension_lever: 'Routine shelf registration renewal filed.',
-    tension_tradeoff: null,
-    tension_trajectory: 'No financing draw announced.',
-    has_tension_bind: false,
-    has_tension_tradeoff: false,
-    cohort_scope: 'full_cohort'
-  };
-  const precPartial = await renderInkFrame(
-    React.createElement(PrecedentScreen, {
-      item: fullV2.item,
-      precedent: partialPrec,
-      precedentIndex: 0,
-      precedentTotal: 1,
-      scrollOffset: 0,
+  // Long ARCHIVE CATEGORY rule must stay strictly on 1 line (never wrap mid-phrase)
+  const longBucketItem = makeWireV2Fixture({
+    archive_bucket: {
+      basis_label: 'Platform Expansion · Capital Markets Transaction · Distress Signal',
+      total_arcs: 100,
+      issuer_status_counts: { Active: 72, Delisted: 28 }
+    }
+  });
+  const longBucketFrame = await renderInkFrame(
+    React.createElement(DetailScreen, {
+      item: longBucketItem.item,
+      index: 0,
+      total: 1,
+      selectedPrecedentIndex: 0,
       width: 100,
       height: 44
     })
   );
-  assert.ok(precPartial.includes('ALL MATCHED'));
-  assert.ok(precPartial.includes('MOVE'));
-  assert.ok(precPartial.includes('TRAJECTORY'));
-  assert.equal(precPartial.includes('CONSTRAINT'), false);
-  assert.equal(precPartial.includes('TRADEOFF'), false);
-  assert.equal(internalJargonRe.test(precPartial), false);
-  assert.equal(/\b(null|none|n\/a)\b/i.test(precPartial), false);
+  const archiveLine = longBucketFrame.split('\n').find((l) => l.includes('ARCHIVE CATEGORY'));
+  assert.ok(archiveLine && archiveLine.includes('100 CASES'), 'Long SectionRule must keep rightTag on the same single line');
+  assert.equal(longBucketFrame.includes('\n│   SIGNAL'), false);
 
-  // 3. Fallback when no tension_* fields exist
+  // 2. Legacy item without tension_* fields must STILL suppress v3 predicate pills
   const v1Prec: WirePrecedent = {
     arc_id: 777,
     company: 'Legacy Peer Inc',
@@ -746,13 +737,10 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
       height: 44
     })
   );
-  assert.equal(detailV1.includes('CASE BREAKDOWN'), false);
-  assert.equal(detailV1.includes('TENSION CARD'), false);
   assert.ok(detailV1.includes('ALL MATCHED'));
-  assert.ok(detailV1.includes('MATCHED ON:'));
-  assert.ok(detailV1.includes('MECHANISM'));
-  assert.ok(detailV1.includes('Organic Restructuring'));
   assert.ok(detailV1.includes('Legacy refinancing cycle followed by restructuring.'));
+  assert.equal(detailV1.includes('Organic Restructuring'), false, 'v3 predicate pills must stay hidden');
+  assert.equal(internalJargonRe.test(detailV1), false);
 
   const precV1 = await renderInkFrame(
     React.createElement(PrecedentScreen, {
@@ -765,11 +753,12 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
       height: 44
     })
   );
-  assert.equal(precV1.includes('TENSION CARD'), false);
   assert.ok(precV1.includes('MATCHED TO OLD (10-Q)'));
   assert.ok(precV1.includes('ALL MATCHED'));
-  assert.ok(precV1.includes('Organic Restructuring'));
+  assert.ok(precV1.includes('CASE: Legacy refinancing cycle followed by restructuring.'));
   assert.ok(precV1.includes('PATH: Defensive -> Reversal'));
+  assert.equal(precV1.includes('Organic Restructuring'), false, 'v3 predicate pills must stay hidden');
+  assert.equal(internalJargonRe.test(precV1), false);
 });
 
 test('fetchWireFeed timeout accommodates cold cache rebuilds and formats timeout errors cleanly', async () => {
