@@ -234,7 +234,7 @@ export function cleanOptionalProse(raw: string | null | undefined): string | nul
   return trimmed;
 }
 
-export type TensionCardLabel = 'BIND' | 'LEVER' | 'TRADEOFF' | 'TRAJECTORY';
+export type TensionCardLabel = 'CONSTRAINT' | 'MOVE' | 'TRADEOFF' | 'TRAJECTORY';
 
 export interface TensionCardRow {
   slot: TensionSlotKey;
@@ -250,14 +250,14 @@ const TENSION_SLOT_DESCRIPTORS: ReadonlyArray<{
   >;
   label: TensionCardLabel;
 }> = [
-  { slot: 'bind', field: 'tension_bind', label: 'BIND' },
-  { slot: 'lever', field: 'tension_lever', label: 'LEVER' },
+  { slot: 'bind', field: 'tension_bind', label: 'CONSTRAINT' },
+  { slot: 'lever', field: 'tension_lever', label: 'MOVE' },
   { slot: 'tradeoff', field: 'tension_tradeoff', label: 'TRADEOFF' },
   { slot: 'trajectory', field: 'tension_trajectory', label: 'TRAJECTORY' }
 ];
 
 /**
- * Extract populated Tension Card slots in canonical order (`BIND`, `LEVER`, `TRADEOFF`, `TRAJECTORY`).
+ * Extract populated case-breakdown slots in canonical order (`CONSTRAINT`, `MOVE`, `TRADEOFF`, `TRAJECTORY`).
  * Null, empty, or placeholder strings ("null", "None", "N/A", etc.) are cleanly omitted.
  */
 export function extractTensionCardRows(
@@ -300,13 +300,20 @@ export function formatTensionCardText(
 }
 
 const COHORT_SCOPE_LABELS: Record<string, string> = {
-  full_cohort: 'FULL COHORT',
-  matched_sample: 'MATCHED SAMPLE',
-  retrieved_sample: 'MATCHED SAMPLE'
+  full_cohort: 'ALL MATCHED',
+  matched_sample: 'RANKED SAMPLE',
+  retrieved_sample: 'RANKED SAMPLE'
+};
+
+const EXPLICIT_SCOPE_LABEL_ALIASES: Record<string, string> = {
+  'MATCHED SAMPLE': 'RANKED SAMPLE',
+  'RETRIEVED SAMPLE': 'RANKED SAMPLE',
+  'RANKED SAMPLE': 'RANKED SAMPLE',
+  'COHORT SAMPLE': 'SAMPLE'
 };
 
 /**
- * Render an honest cohort-scope badge without misrepresenting a sample or unknown scope as FULL COHORT.
+ * Render an honest plain-English cohort-scope badge without misrepresenting a sample or unknown scope as ALL MATCHED.
  */
 export function formatCohortScopeLabel(
   scope: string | null | undefined,
@@ -317,10 +324,10 @@ export function formatCohortScopeLabel(
     return COHORT_SCOPE_LABELS[normalized]!;
   }
   const fallbackLabel = cleanOptionalProse(explicitLabel)?.toUpperCase();
-  if (fallbackLabel && fallbackLabel !== 'FULL COHORT') {
-    return fallbackLabel;
+  if (fallbackLabel && fallbackLabel !== 'FULL COHORT' && fallbackLabel !== 'ALL MATCHED') {
+    return EXPLICIT_SCOPE_LABEL_ALIASES[fallbackLabel] ?? fallbackLabel;
   }
-  return 'COHORT SAMPLE';
+  return 'SAMPLE';
 }
 
 export function resolveCohortScope(

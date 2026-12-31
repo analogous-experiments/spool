@@ -302,8 +302,8 @@ export function DeltaReadout({ delta, width }: { delta: WireFinancialDelta; widt
 }
 
 /**
- * Render populated `BIND / LEVER / TRADEOFF / TRAJECTORY` Tension Card rows as exact 1-line Ink nodes.
- * Returns an empty array when all 4 slots are null/empty so callers can fall back to `wire_v1`.
+ * Render populated `CONSTRAINT / MOVE / TRADEOFF / TRAJECTORY` breakdown rows as exact 1-line Ink nodes.
+ * Returns an empty array when all 4 slots are null/empty so callers can fall back cleanly.
  */
 export function buildTensionCardLines(
   source: WireTensionCardFields | null | undefined,

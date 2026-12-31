@@ -11,9 +11,9 @@ Spool is an open-source TUI for SEC filings paired with historical precedents. I
 ## What Spool Does
 
 - **Filters recent public-tech SEC filings:** Surfaces substantive 8-K and periodic disclosures while stripping routine noise (Form 4s, comp-committee boilerplate, OTC PR wrappers).
-- **Matches every filing to historical precedents:** Groups each filing by the corporate move behind it (such as M&A, capital markets, restructuring, or regulatory actions) and labels cohort scope honestly (`FULL COHORT` vs `MATCHED SAMPLE`) alongside outside-industry vs direct-peer counts.
-- **Displays `wire_v2` Tension Cards with `wire_v1` fallback:** Filing and precedent dossiers lead with structured `BIND / LEVER / TRADEOFF / TRAJECTORY` Tension Card rows (omitting any `null` or empty slot cleanly) and fall back seamlessly to `wire_v1` structural predicate pills when tension fields are absent.
-- **Drills into every precedent case:** Press `Enter` on any filing to read its full disclosure and cohort, then select any of the top 4 precedents (`j`/`k` or `1`–`4`) and press `Enter` again to inspect **why it matched**, its chronological SEC filing timeline (with direct EDGAR links), and its unpooled `Pre → During → Post` financial table.
+- **Matches every filing to historical precedents:** Pairs each filing with comparable corporate episodes across industries, clearly distinguishing `ALL MATCHED` counts from `RANKED SAMPLE` snapshots alongside outside-industry vs direct-peer splits and active, acquired, delisted, or bankrupt statuses.
+- **Breaks down each case in plain English:** Filing and precedent dossiers lead with structured `CONSTRAINT / MOVE / TRADEOFF / TRAJECTORY` rows (cleanly omitting any missing slot) so you can scan the economic story before reading the full filing prose.
+- **Drills into every precedent case:** Press `Enter` on any filing to read its breakdown, cohort, and precedents, then select any of the top 4 precedents (`j`/`k` or `1`–`4`) and press `Enter` again to inspect its chronological SEC filing timeline (with direct EDGAR links) and separated `FY` / `Standalone Q` financial table (`Pre → During → Post`).
 - **Pipes straight into scripts, Slack, or AI research:** Open filings on SEC EDGAR (`o` or clickable terminal links), copy a shareable Markdown precedent card (`s`), pipe JSON/Markdown via CLI flags, or copy a pre-filled Slinky MCP prompt (`c`) for Claude, ChatGPT, or Cursor to inspect the full cohort beyond Spool's top 4 precedents.
 
 ## Install & Run
