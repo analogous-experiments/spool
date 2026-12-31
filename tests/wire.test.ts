@@ -609,7 +609,14 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
   assert.equal(precV2.includes('RANKED SAMPLE'), false);
   assert.ok(precV2.includes('FINANCIALS'));
   assert.ok(precV2.includes('FY · COMPANY-WIDE'));
-  assert.ok(precV2.includes('SHAPE'));
+  assert.equal(precV2.includes('SHAPE'), false, 'Fused block spark column should stay removed for legibility');
+  assert.ok(precV2.includes('CHANGE'));
+  assert.ok(precV2.includes('+$48M (+12%)'));
+  assert.ok(precV2.includes('+$8.0M'));
+  assert.ok(precV2.includes('+1.3pp'));
+  assert.ok(precV2.includes('+$7.0M'));
+  assert.ok(precV2.includes('+$35M'));
+  assert.ok(precV2.includes('-$60M'));
   assert.ok(precV2.includes('Op. Margin'));
   assert.ok(precV2.includes('Cash'));
   assert.ok(precV2.includes('Debt'));
@@ -620,6 +627,33 @@ test('DetailScreen and PrecedentScreen use plain-English labels, real issuer_sta
   assert.equal(precV2.includes('BASIS:'), false);
   assert.equal(internalJargonRe.test(precV2), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(precV2), false);
+
+  // Verify negative-loss rows render clean signed dollar deltas with no fused block blobs
+  const negPrec: WirePrecedent = {
+    ...precWithFin,
+    financial_table: {
+      period_basis: 'annual_fy',
+      basis_label: 'FY',
+      revenue_delta_pct: null,
+      pre: { period_label: 'FY16', revenue: null, operating_income: -2_100_000, operating_margin_pct: null, fcf: -199_000, cash: null, debt: null },
+      during: { period_label: 'FY23', revenue: null, operating_income: -4_500_000, operating_margin_pct: null, fcf: -3_000_000, cash: null, debt: null },
+      post: { period_label: 'FY25', revenue: null, operating_income: -3_000_000, operating_margin_pct: null, fcf: null, cash: 2_300_000, debt: null }
+    }
+  };
+  const precNeg = await renderInkFrame(
+    React.createElement(PrecedentScreen, {
+      item: fullV2.item,
+      precedent: negPrec,
+      precedentIndex: 0,
+      precedentTotal: 1,
+      scrollOffset: 0,
+      width: 100,
+      height: 44
+    })
+  );
+  assert.ok(precNeg.includes('-$900K'));
+  assert.ok(precNeg.includes('-$2.8M'));
+  assert.equal(/[▁▂▃▄▅▆▇█]/.test(precNeg.slice(precNeg.indexOf('FINANCIALS'), precNeg.indexOf('FILING TIMELINE'))), false);
 
   // Unit assertions on helper edge cases
   assert.equal(buildNeutralSpark([10, 20, 30]), '▁▅█');

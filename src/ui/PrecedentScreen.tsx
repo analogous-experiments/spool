@@ -21,7 +21,6 @@ import {
   PREDICATE_STYLES
 } from './colors.js';
 import {
-  buildNeutralSpark,
   buildProportionalTimelineStrip,
   buildScrollRail,
   buildTensionCardLines,
@@ -82,6 +81,36 @@ function buildPredicatePillRows(
   ));
 }
 
+function formatMetricChange(
+  kind: 'money' | 'pct',
+  values: Array<number | null>,
+  revenueDeltaPct: number | null,
+  showRevPct: boolean
+): string {
+  let firstIdx = -1;
+  let lastIdx = -1;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v !== null && Number.isFinite(v)) {
+      if (firstIdx === -1) firstIdx = i;
+      lastIdx = i;
+    }
+  }
+  if (firstIdx === -1 || firstIdx === lastIdx) return '—';
+  const diff = values[lastIdx]! - values[firstIdx]!;
+  if (kind === 'pct') {
+    const sign = diff > 0 ? '+' : '';
+    return `${sign}${diff.toFixed(1)}pp`;
+  }
+  const sign = diff > 0 ? '+' : '';
+  const dollar = `${sign}${formatCompactMoney(diff)}`;
+  if (showRevPct && revenueDeltaPct !== null && Number.isFinite(revenueDeltaPct)) {
+    const pctSign = revenueDeltaPct >= 0 ? '+' : '';
+    return `${dollar} (${pctSign}${revenueDeltaPct.toFixed(0)}%)`;
+  }
+  return dollar;
+}
+
 function buildFinancialTableRows(
   table: WireFinancialTable,
   width: number
@@ -96,17 +125,17 @@ function buildFinancialTableRows(
   if (cols.length === 0) return [];
 
   const isCompact = width < 84;
-  const labelW = isCompact ? 12 : 16;
-  const colW = isCompact ? 15 : 18;
-  const deltaW = 11;
+  const labelW = isCompact ? 15 : 18;
+  const colW = isCompact ? 13 : 16;
+  const deltaW = 14;
 
   const metrics: Array<{
     label: string;
     key: 'revenue' | 'operating_income' | 'operating_margin_pct' | 'fcf' | 'cash' | 'debt';
     kind: 'money' | 'pct';
-    showDelta?: boolean;
+    showRevPct?: boolean;
   }> = [
-    { label: 'Revenue', key: 'revenue', kind: 'money', showDelta: true },
+    { label: 'Revenue', key: 'revenue', kind: 'money', showRevPct: true },
     { label: 'Op. Income', key: 'operating_income', kind: 'money' },
     { label: isCompact ? 'Op. Margin' : 'Op. Margin %', key: 'operating_margin_pct', kind: 'pct' },
     { label: isCompact ? 'FCF' : 'Free Cash Flow', key: 'fcf', kind: 'money' },
@@ -117,10 +146,7 @@ function buildFinancialTableRows(
   const activeRows = metrics.filter((m) => cols.some((c) => c.win[m.key] !== null));
   if (activeRows.length === 0) return [];
 
-  const showSpark = width >= 72 && cols.length >= 2;
-  const sparkW = 6;
-  const pct = table.revenue_delta_pct;
-  const pctStr = pct !== null ? `${pct >= 0 ? '▲ +' : '▼ '}${pct.toFixed(0)}%` : '—';
+  const showChange = cols.length >= 2;
 
   const rows: React.ReactNode[] = [
     <Box key="fin-hdr" flexShrink={0}>
@@ -130,15 +156,17 @@ function buildFinancialTableRows(
           {c.title.slice(0, colW - 1).padEnd(colW)}
         </Text>
       ))}
-      {showSpark ? <Text bold color={COLORS.muted}>{'SHAPE'.padEnd(sparkW)}</Text> : null}
-      {table.revenue_delta_pct !== null ? (
+      {showChange ? (
         <Text bold color={COLORS.muted}>{'CHANGE'.padStart(deltaW)}</Text>
       ) : null}
     </Box>
   ];
 
   activeRows.forEach((m) => {
-    const spark = showSpark ? buildNeutralSpark(cols.map((c) => c.win[m.key])) : '';
+    const vals = cols.map((c) => c.win[m.key]);
+    const changeTxt = showChange
+      ? formatMetricChange(m.kind, vals, table.revenue_delta_pct, Boolean(m.showRevPct))
+      : '';
     rows.push(
       <Box key={`fin-${m.key}`} flexShrink={0}>
         <Text color={COLORS.secondary}>{m.label.padEnd(labelW)}</Text>
@@ -156,12 +184,9 @@ function buildFinancialTableRows(
             </Text>
           );
         })}
-        {showSpark ? (
-          <Text color={COLORS.cream}>{spark.padEnd(sparkW)}</Text>
-        ) : null}
-        {table.revenue_delta_pct !== null ? (
-          <Text color={m.showDelta ? COLORS.cream : COLORS.dim}>
-            {(m.showDelta ? pctStr : '').padStart(deltaW)}
+        {showChange ? (
+          <Text color={changeTxt === '—' ? COLORS.dim : COLORS.cream}>
+            {changeTxt.padStart(deltaW)}
           </Text>
         ) : null}
       </Box>
