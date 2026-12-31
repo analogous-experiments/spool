@@ -10,6 +10,7 @@ import {
   formatOsc8Link,
   formatPrecedentLinkLabel,
   fullKindLabel,
+  getPrecedentCaseId,
   hasTensionCard,
   resolveCohortScope,
   wrapFullText,
@@ -257,10 +258,11 @@ export function DetailScreen({
       const isAdverse =
         p.episode_state.includes('Wind-Down') || p.episode_state.includes('Reversed');
       const summaryClean = cleanOptionalProse(p.summary);
+      const precKey = `${getPrecedentCaseId(p) ?? p.company}-${idx}`;
 
       // Line 1: Rank + Company + Status Pill + EDGAR link
       lines.push(
-        <Box key={`p-${p.arc_id}-h`} justifyContent="space-between" width={contentWidth}>
+        <Box key={`p-${precKey}-h`} justifyContent="space-between" width={contentWidth}>
           <Text backgroundColor={rowBg}>
             <Text backgroundColor={rowBg} color={railColor} bold>{rail}</Text>
             <Text backgroundColor={rowBg} color={isFocused ? COLORS.coral : COLORS.muted} bold>
@@ -297,7 +299,7 @@ export function DetailScreen({
         const sumLines = wrapFullText(summaryClean, Math.max(20, contentWidth - 6));
         sumLines.forEach((sl, sIdx) => {
           lines.push(
-            <Text key={`p-${p.arc_id}-s-${sIdx}`} backgroundColor={rowBg}>
+            <Text key={`p-${precKey}-s-${sIdx}`} backgroundColor={rowBg}>
               <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
               <Text backgroundColor={rowBg} color={isFocused ? COLORS.text : COLORS.secondary}>
                 {'   '}{sl}
@@ -317,7 +319,7 @@ export function DetailScreen({
         if (mIdx === 0 && ml.startsWith(p.domain)) {
           const rest = ml.slice(p.domain.length);
           lines.push(
-            <Text key={`p-${p.arc_id}-m-${mIdx}`} backgroundColor={rowBg}>
+            <Text key={`p-${precKey}-m-${mIdx}`} backgroundColor={rowBg}>
               <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
               <Text backgroundColor={rowBg}>{'   '}</Text>
               <Text
@@ -333,7 +335,7 @@ export function DetailScreen({
           );
         } else {
           lines.push(
-            <Text key={`p-${p.arc_id}-m-${mIdx}`} backgroundColor={rowBg}>
+            <Text key={`p-${precKey}-m-${mIdx}`} backgroundColor={rowBg}>
               <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
               <Text backgroundColor={rowBg} color={isAdverse ? COLORS.coral : COLORS.muted}>
                 {'   '}{ml}
@@ -346,7 +348,7 @@ export function DetailScreen({
       // Line 4: Unpooled FY / Q financial delta
       if (p.financial_delta && formatFinancialDelta(p.financial_delta)) {
         lines.push(
-          <Box key={`p-${p.arc_id}-d`} width={contentWidth}>
+          <Box key={`p-${precKey}-d`} width={contentWidth}>
             <Text backgroundColor={rowBg} color={railColor}>{rail}</Text>
             <DeltaReadout delta={p.financial_delta} width={contentWidth - 2} />
           </Box>
@@ -356,7 +358,7 @@ export function DetailScreen({
       const end = lines.length - 1;
       precRowRanges.push({ start, end });
       if (idx < precs.length - 1) {
-        lines.push(<Text key={`p-${p.arc_id}-gap`}> </Text>);
+        lines.push(<Text key={`p-${precKey}-gap`}> </Text>);
       }
     });
   }

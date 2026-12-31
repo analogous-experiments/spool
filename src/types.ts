@@ -63,7 +63,9 @@ export interface WireTensionCardFields {
 }
 
 export interface WirePrecedent extends WireTensionCardFields {
-  arc_id: number;
+  case_id?: number;
+  /** @deprecated Transitional fallback for pre-migration feeds; backend now emits `case_id`. */
+  arc_id?: number;
   company: string;
   ticker: string | null;
   issuer_status: string;
