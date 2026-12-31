@@ -72,8 +72,8 @@ export const TENSION_SLOT_STYLES: Record<
   TensionSlotKey,
   { label: string; fg: string; bg: string; bodyColor: string }
 > = {
-  bind: { label: 'BIND', fg: COLORS.coral, bg: '#3E2224', bodyColor: COLORS.text },
-  lever: { label: 'LEVER', fg: COLORS.sage, bg: '#223326', bodyColor: COLORS.text },
+  bind: { label: 'CONSTRAINT', fg: COLORS.coral, bg: '#3E2224', bodyColor: COLORS.text },
+  lever: { label: 'MOVE', fg: COLORS.sage, bg: '#223326', bodyColor: COLORS.text },
   tradeoff: { label: 'TRADEOFF', fg: COLORS.amber, bg: '#38291D', bodyColor: COLORS.secondary },
   trajectory: { label: 'TRAJECTORY', fg: COLORS.slate, bg: '#1F2F3B', bodyColor: COLORS.secondary }
 };

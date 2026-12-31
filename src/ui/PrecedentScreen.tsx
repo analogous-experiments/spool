@@ -218,16 +218,12 @@ export function PrecedentScreen({
     }
   }
 
-  // 2. Primary Dossier Block: wire_v2 Tension Card (fallback to wire_v1 predicate pills when absent)
+  // 2. Primary Dossier Block: plain-English structured breakdown (fallback to predicate pills when absent)
   lines.push(<Text key="gap-top"> </Text>);
   lines.push(
     <SectionRule
       key="rule-match"
-      label={
-        tensionLines.length > 0
-          ? `TENSION CARD · ${subjectLabel.toUpperCase()}`
-          : `MATCHED TO ${subjectLabel.toUpperCase()}`
-      }
+      label={`MATCHED TO ${subjectLabel.toUpperCase()}`}
       rightTag={cohortScopeLabel}
       rightColor={scopeColor}
       width={contentWidth}
@@ -235,22 +231,6 @@ export function PrecedentScreen({
   );
   if (tensionLines.length > 0) {
     lines.push(...tensionLines);
-    if (predicates.length > 0) {
-      const basisPrefix = 'BASIS: ';
-      const basisLine = `${basisPrefix}${predicates.map((pred) => pred.label).join(' · ')}`;
-      wrapFullText(basisLine, contentWidth).forEach((ln, idx) => {
-        lines.push(
-          idx === 0 && ln.startsWith(basisPrefix) ? (
-            <Text key={`basis-${idx}`}>
-              <Text bold color={COLORS.muted}>{basisPrefix}</Text>
-              <Text color={COLORS.secondary}>{ln.slice(basisPrefix.length)}</Text>
-            </Text>
-          ) : (
-            <Text key={`basis-${idx}`} color={COLORS.secondary}>{ln}</Text>
-          )
-        );
-      });
-    }
   } else if (predicates.length > 0) {
     lines.push(...buildPredicatePillRows(predicates, '', contentWidth));
   }
@@ -306,14 +286,14 @@ export function PrecedentScreen({
 
   lines.push(<Text key="gap-fin"> </Text>);
 
-  // 4. Unpooled Pre -> During -> Post Financials Table
+  // 4. Pre -> During -> Post Financials Table (basis tag indicates FY vs Standalone Q)
   const finTable = p.financial_table ?? null;
   const finRows = finTable ? buildFinancialTableRows(finTable, contentWidth) : [];
   if (finTable && finRows.length > 0) {
     lines.push(
       <SectionRule
         key="rule-fin"
-        label="UNPOOLED FINANCIALS"
+        label="FINANCIALS"
         rightTag={finTable.basis_label.toUpperCase()}
         rightColor={COLORS.cream}
         width={contentWidth}

@@ -380,27 +380,29 @@ function makeWireV2Fixture(overrides: Partial<WireFeedItem> = {}): {
   return { item, precedent };
 }
 
-test('wire_v2 Tension Card helpers handle full, partial, placeholder, and empty cards cleanly', () => {
+test('plain-English case breakdown helpers handle full, partial, placeholder, and empty cards cleanly', () => {
   const { item } = makeWireV2Fixture();
   assert.equal(hasTensionCard(item), true);
   assert.deepEqual(
     extractTensionCardRows(item).map((r) => r.label),
-    ['BIND', 'LEVER', 'TRADEOFF', 'TRAJECTORY']
+    ['CONSTRAINT', 'MOVE', 'TRADEOFF', 'TRAJECTORY']
   );
 
   const fullLines = formatTensionCardText(item, 68);
   const fullJoined = fullLines.join('\n');
-  assert.ok(fullJoined.includes('BIND'));
-  assert.ok(fullJoined.includes('LEVER'));
+  assert.ok(fullJoined.includes('CONSTRAINT'));
+  assert.ok(fullJoined.includes('MOVE'));
   assert.ok(fullJoined.includes('TRADEOFF'));
   assert.ok(fullJoined.includes('TRAJECTORY'));
+  assert.equal(fullJoined.includes('BIND'), false);
+  assert.equal(fullJoined.includes('LEVER'), false);
   assert.ok(fullJoined.includes('Near-term 2027 debt maturity wall'));
 
   // Distinct palette tokens for all 4 slots
   const bgs = new Set(Object.values(TENSION_SLOT_STYLES).map((s) => s.bg));
   assert.equal(bgs.size, 4);
 
-  // Partial Tension Card: null & placeholder strings omitted cleanly
+  // Partial breakdown: null & placeholder strings omitted cleanly
   const partial = {
     wire_schema_version: 'wire_v2',
     tension_bind: null,
@@ -414,14 +416,14 @@ test('wire_v2 Tension Card helpers handle full, partial, placeholder, and empty 
   const partialRows = extractTensionCardRows(partial);
   assert.deepEqual(
     partialRows.map((r) => r.label),
-    ['LEVER', 'TRAJECTORY']
+    ['MOVE', 'TRAJECTORY']
   );
   const partialJoined = formatTensionCardText(partial, 72).join('\n');
-  assert.equal(partialJoined.includes('BIND'), false);
+  assert.equal(partialJoined.includes('CONSTRAINT'), false);
   assert.equal(partialJoined.includes('TRADEOFF'), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(partialJoined), false);
 
-  // All slots null/placeholder -> empty array for graceful wire_v1 fallback
+  // All slots null/placeholder -> empty array for graceful fallback
   const empty = {
     tension_bind: null,
     tension_lever: '   ',
@@ -433,14 +435,15 @@ test('wire_v2 Tension Card helpers handle full, partial, placeholder, and empty 
   assert.deepEqual(formatTensionCardText(empty, 72), []);
 });
 
-test('cohort_scope formatting and colors honestly label FULL COHORT vs MATCHED SAMPLE', () => {
-  assert.equal(formatCohortScopeLabel('full_cohort'), 'FULL COHORT');
-  assert.equal(formatCohortScopeLabel('matched_sample'), 'MATCHED SAMPLE');
-  assert.equal(formatCohortScopeLabel('retrieved_sample'), 'MATCHED SAMPLE');
-  // Unknown / unrecognized scope must NEVER misrepresent itself as FULL COHORT
-  assert.equal(formatCohortScopeLabel('partial_window', 'FULL COHORT'), 'COHORT SAMPLE');
-  assert.equal(formatCohortScopeLabel(undefined, undefined), 'COHORT SAMPLE');
-  assert.equal(formatCohortScopeLabel(undefined, 'MATCHED SAMPLE'), 'MATCHED SAMPLE');
+test('cohort_scope formatting and colors honestly label ALL MATCHED vs RANKED SAMPLE', () => {
+  assert.equal(formatCohortScopeLabel('full_cohort'), 'ALL MATCHED');
+  assert.equal(formatCohortScopeLabel('matched_sample'), 'RANKED SAMPLE');
+  assert.equal(formatCohortScopeLabel('retrieved_sample'), 'RANKED SAMPLE');
+  // Unknown / unrecognized scope must NEVER misrepresent itself as ALL MATCHED / FULL COHORT
+  assert.equal(formatCohortScopeLabel('partial_window', 'FULL COHORT'), 'SAMPLE');
+  assert.equal(formatCohortScopeLabel('partial_window', 'ALL MATCHED'), 'SAMPLE');
+  assert.equal(formatCohortScopeLabel(undefined, undefined), 'SAMPLE');
+  assert.equal(formatCohortScopeLabel(undefined, 'MATCHED SAMPLE'), 'RANKED SAMPLE');
 
   assert.equal(cohortScopeColor('full_cohort'), COLORS.sage);
   assert.equal(cohortScopeColor('matched_sample'), COLORS.cream);
@@ -453,8 +456,11 @@ test('cohort_scope formatting and colors honestly label FULL COHORT vs MATCHED S
   assert.equal(resolveCohortScope(item, { ...precedent, cohort_scope: undefined }), 'full_cohort');
 });
 
-test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null slots, and fall back for wire_v1', async () => {
-  // 1. wire_v2 full 4-slot Tension Card + MATCHED SAMPLE
+test('DetailScreen and PrecedentScreen use plain-English labels, hide internal jargon, and keep fallback', async () => {
+  const internalJargonRe =
+    /\b(TENSION CARD|WIRE V2|WIRE_V2|WIRE_V1|UNPOOLED|BIND|LEVER|STRUCTURAL PREDICATES|MATCHED SAMPLE)\b/i;
+
+  // 1. Full 4-slot breakdown + RANKED SAMPLE + precedents lifted above full FILING DISCLOSURE
   const fullV2 = makeWireV2Fixture();
   const detailV2 = await renderInkFrame(
     React.createElement(DetailScreen, {
@@ -466,20 +472,54 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
       height: 44
     })
   );
-  assert.ok(detailV2.includes('TENSION CARD'));
-  assert.ok(detailV2.includes('MATCHED SAMPLE'));
-  assert.ok(detailV2.includes('BIND'));
-  assert.ok(detailV2.includes('LEVER'));
+  assert.ok(detailV2.includes('CASE BREAKDOWN'));
+  assert.ok(detailV2.includes('RANKED SAMPLE'));
+  assert.ok(detailV2.includes('CONSTRAINT'));
+  assert.ok(detailV2.includes('MOVE'));
   assert.ok(detailV2.includes('TRADEOFF'));
   assert.ok(detailV2.includes('TRAJECTORY'));
-  assert.ok(detailV2.includes('BASIS:'));
+  assert.ok(detailV2.includes('HISTORICAL PRECEDENTS'));
+  assert.ok(detailV2.includes('FILING DISCLOSURE'));
+  assert.ok(
+    detailV2.indexOf('HISTORICAL PRECEDENTS') < detailV2.indexOf('FILING DISCLOSURE'),
+    'Expected HISTORICAL PRECEDENTS above FILING DISCLOSURE on DetailScreen'
+  );
+  assert.equal(detailV2.includes('BASIS:'), false);
   assert.equal(detailV2.includes('MATCHED ON:'), false);
+  assert.equal(internalJargonRe.test(detailV2), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(detailV2), false);
 
+  const precWithFin: WirePrecedent = {
+    ...fullV2.precedent,
+    financial_table: {
+      period_basis: 'annual_fy',
+      basis_label: 'FY',
+      revenue_delta_pct: 12,
+      pre: {
+        period_label: 'FY24',
+        revenue: 400_000_000,
+        operating_income: 20_000_000,
+        operating_margin_pct: 5,
+        fcf: 18_000_000,
+        cash: null,
+        debt: null
+      },
+      during: null,
+      post: {
+        period_label: 'FY25',
+        revenue: 448_000_000,
+        operating_income: 28_000_000,
+        operating_margin_pct: 6.25,
+        fcf: 25_000_000,
+        cash: null,
+        debt: null
+      }
+    }
+  };
   const precV2 = await renderInkFrame(
     React.createElement(PrecedentScreen, {
       item: fullV2.item,
-      precedent: fullV2.precedent,
+      precedent: precWithFin,
       precedentIndex: 0,
       precedentTotal: 1,
       scrollOffset: 0,
@@ -487,16 +527,19 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
       height: 44
     })
   );
-  assert.ok(precV2.includes('TENSION CARD'));
-  assert.ok(precV2.includes('MATCHED SAMPLE'));
+  assert.ok(precV2.includes('MATCHED TO ACME (8-K)'));
+  assert.ok(precV2.includes('RANKED SAMPLE'));
+  assert.ok(precV2.includes('FINANCIALS'));
+  assert.ok(precV2.includes('FY'));
   assert.ok(precV2.includes('Fixed fleet lease overhang'));
   assert.ok(precV2.includes('Sale-leaseback refinancing'));
   assert.ok(precV2.includes('Higher recurring lease expense'));
   assert.ok(precV2.includes('Stabilized liquidity'));
-  assert.equal(precV2.includes('STRUCTURAL PREDICATES'), false);
+  assert.equal(precV2.includes('BASIS:'), false);
+  assert.equal(internalJargonRe.test(precV2), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(precV2), false);
 
-  // 2. Partial Tension Card (sparse microcap with tension_bind: null, tension_tradeoff: null)
+  // 2. Partial breakdown (sparse microcap with tension_bind: null, tension_tradeoff: null)
   const partialPrec: WirePrecedent = {
     ...fullV2.precedent,
     tension_bind: null,
@@ -518,14 +561,15 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
       height: 44
     })
   );
-  assert.ok(precPartial.includes('FULL COHORT'));
-  assert.ok(precPartial.includes('LEVER'));
+  assert.ok(precPartial.includes('ALL MATCHED'));
+  assert.ok(precPartial.includes('MOVE'));
   assert.ok(precPartial.includes('TRAJECTORY'));
-  assert.equal(precPartial.includes('BIND'), false);
+  assert.equal(precPartial.includes('CONSTRAINT'), false);
   assert.equal(precPartial.includes('TRADEOFF'), false);
+  assert.equal(internalJargonRe.test(precPartial), false);
   assert.equal(/\b(null|none|n\/a)\b/i.test(precPartial), false);
 
-  // 3. wire_v1 fallback when no tension_* fields exist
+  // 3. Fallback when no tension_* fields exist
   const v1Prec: WirePrecedent = {
     arc_id: 777,
     company: 'Legacy Peer Inc',
@@ -579,8 +623,9 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
       height: 44
     })
   );
+  assert.equal(detailV1.includes('CASE BREAKDOWN'), false);
   assert.equal(detailV1.includes('TENSION CARD'), false);
-  assert.ok(detailV1.includes('FULL COHORT'));
+  assert.ok(detailV1.includes('ALL MATCHED'));
   assert.ok(detailV1.includes('MATCHED ON:'));
   assert.ok(detailV1.includes('MECHANISM'));
   assert.ok(detailV1.includes('Organic Restructuring'));
@@ -599,7 +644,7 @@ test('DetailScreen and PrecedentScreen render wire_v2 Tension Cards, omit null s
   );
   assert.equal(precV1.includes('TENSION CARD'), false);
   assert.ok(precV1.includes('MATCHED TO OLD (10-Q)'));
-  assert.ok(precV1.includes('FULL COHORT'));
+  assert.ok(precV1.includes('ALL MATCHED'));
   assert.ok(precV1.includes('Organic Restructuring'));
   assert.ok(precV1.includes('PATH: Defensive -> Reversal'));
 });

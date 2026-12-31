@@ -13,6 +13,7 @@ import {
   getPrecedentCaseId,
   hasTensionCard,
   resolveCohortScope,
+  truncate,
   wrapFullText,
   type ClassifiedPredicate
 } from '../format.js';
@@ -162,49 +163,54 @@ export function DetailScreen({
     </Box>
   );
 
-  // 2. Full untruncated ACTION / MOTIVATION / EXPECTED OUTCOME
-  pushLabeledWrapped(lines, 'act', 'ACTION', item.action, contentWidth, COLORS.cream, COLORS.text);
-  if (motivationText) {
-    pushLabeledWrapped(
-      lines,
-      'mot',
-      'MOTIVATION',
-      motivationText,
-      contentWidth,
-      COLORS.slate,
-      COLORS.secondary
-    );
-  }
-  if (expectedOutcomeText) {
-    pushLabeledWrapped(
-      lines,
-      'exp',
-      'EXPECTED OUTCOME',
-      expectedOutcomeText,
-      contentWidth,
-      COLORS.sage,
-      COLORS.secondary
-    );
-  }
-
-  lines.push(<Text key="gap-1"> </Text>);
-
-  // 3. Tension Card primary dossier block (wire_v2) with graceful wire_v1 fallback
+  // 2. Concise headline when structured breakdown is present (full disclosure renders below precedents),
+  //    or full untruncated ACTION / MOTIVATION / EXPECTED OUTCOME on fallback items without a breakdown.
   if (itemTensionLines.length > 0) {
+    const headline = truncate(item.action, Math.max(20, contentWidth - 8));
+    lines.push(
+      <Text key="act-headline" wrap="truncate">
+        <Text bold color={COLORS.cream}>ACTION: </Text>
+        <Text color={COLORS.text}>{headline}</Text>
+      </Text>
+    );
+    lines.push(<Text key="gap-1"> </Text>);
     lines.push(
       <SectionRule
-        key="rule-tension"
-        label="TENSION CARD"
-        rightTag={item.wire_schema_version === 'wire_v2' ? 'WIRE V2' : undefined}
-        rightColor={COLORS.cream}
+        key="rule-breakdown"
+        label="CASE BREAKDOWN"
         width={contentWidth}
       />
     );
     lines.push(...itemTensionLines);
     lines.push(<Text key="gap-tension"> </Text>);
+  } else {
+    pushLabeledWrapped(lines, 'act', 'ACTION', item.action, contentWidth, COLORS.cream, COLORS.text);
+    if (motivationText) {
+      pushLabeledWrapped(
+        lines,
+        'mot',
+        'MOTIVATION',
+        motivationText,
+        contentWidth,
+        COLORS.slate,
+        COLORS.secondary
+      );
+    }
+    if (expectedOutcomeText) {
+      pushLabeledWrapped(
+        lines,
+        'exp',
+        'EXPECTED OUTCOME',
+        expectedOutcomeText,
+        contentWidth,
+        COLORS.sage,
+        COLORS.secondary
+      );
+    }
+    lines.push(<Text key="gap-1"> </Text>);
   }
 
-  // 4. Structural Cohort & honest scope header
+  // 3. Structural Cohort & honest scope header (no v3 predicate BASIS leakage on semantic matches)
   lines.push(
     <SectionRule
       key="rule-cohort"
@@ -216,9 +222,6 @@ export function DetailScreen({
   );
   if (itemTensionLines.length === 0 && sharedPreds.length > 0) {
     lines.push(...buildPredicateLines(sharedPreds, 'MATCHED ON: ', contentWidth));
-  } else if (sharedPreds.length > 0) {
-    const basisText = sharedPreds.map((p) => p.label).join(' · ');
-    pushLabeledWrapped(lines, 'basis', 'BASIS', basisText, contentWidth, COLORS.muted, COLORS.secondary);
   }
   // CohortBar renders 2 rows; push as 2 exact-height placeholders via wrapper awareness
   const cohortBarStart = lines.length;
@@ -363,6 +366,43 @@ export function DetailScreen({
     });
   }
 
+  // 5. Full untruncated filing prose below precedents when CASE BREAKDOWN leads above the fold
+  if (itemTensionLines.length > 0) {
+    lines.push(<Text key="gap-disclosure"> </Text>);
+    lines.push(
+      <SectionRule
+        key="rule-disclosure"
+        label="FILING DISCLOSURE"
+        rightTag={filingLinkLabel}
+        rightColor={COLORS.slate}
+        width={contentWidth}
+      />
+    );
+    pushLabeledWrapped(lines, 'act-full', 'ACTION', item.action, contentWidth, COLORS.cream, COLORS.text);
+    if (motivationText) {
+      pushLabeledWrapped(
+        lines,
+        'mot-full',
+        'MOTIVATION',
+        motivationText,
+        contentWidth,
+        COLORS.slate,
+        COLORS.secondary
+      );
+    }
+    if (expectedOutcomeText) {
+      pushLabeledWrapped(
+        lines,
+        'exp-full',
+        'EXPECTED OUTCOME',
+        expectedOutcomeText,
+        contentWidth,
+        COLORS.sage,
+        COLORS.secondary
+      );
+    }
+  }
+
   // Exact visual row count accounting for CohortBar occupying 2 rows
   const rowHeightOf = (idx: number) => (idx === cohortBarStart ? 2 : 1);
   const prefixVisualY: number[] = [];
@@ -372,7 +412,8 @@ export function DetailScreen({
     totalVisualLines += rowHeightOf(i);
   }
 
-  // Auto-scroll smoothly so the focused precedent is ALWAYS 100% visible while starting at top (0) when possible
+  // Auto-scroll smoothly so the focused precedent is ALWAYS 100% visible while starting at top (0) when possible.
+  // When focusing the last precedent, reveal trailing FILING DISCLOSURE without pushing that precedent off the top.
   let scrollVisualStart = 0;
   const focusedRange = precRowRanges[selectedPrecedentIndex];
   if (totalVisualLines > innerLines && focusedRange) {
@@ -382,6 +423,14 @@ export function DetailScreen({
       scrollVisualStart = Math.min(
         Math.max(0, totalVisualLines - innerLines),
         Math.max(0, focusBottom - innerLines)
+      );
+    }
+    if (selectedPrecedentIndex === precs.length - 1 && totalVisualLines > focusBottom) {
+      const trailing = totalVisualLines - focusBottom;
+      const maxWithoutHidingFocus = Math.max(scrollVisualStart, focusTop);
+      scrollVisualStart = Math.min(
+        Math.max(0, totalVisualLines - innerLines),
+        Math.min(scrollVisualStart + trailing, maxWithoutHidingFocus)
       );
     }
     if (focusTop < scrollVisualStart) {
